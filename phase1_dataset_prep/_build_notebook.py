@@ -1,0 +1,447 @@
+"""
+One-off generator for Phase1_Dataset_Preparation.ipynb. Run this whenever the
+notebook content needs to change, instead of hand-editing the .ipynb JSON.
+"""
+import json
+from pathlib import Path
+
+import nbformat as nbf
+
+nb = nbf.v4.new_notebook()
+cells = []
+
+
+def md(src):
+    cells.append(nbf.v4.new_markdown_cell(src))
+
+
+def code(src):
+    cells.append(nbf.v4.new_code_cell(src))
+
+
+md(
+    """\
+# Phase 1 -- Dataset Acquisition & Preparation
+
+GeoAI Road Crack Detection project -- unifies RDD2022 and the Roboflow
+"Crack Segmentation Dataset" into one taxonomy, builds detection (bbox) and
+segmentation (mask) training sets, splits them, and audits class balance.
+
+Run the cells in order, top to bottom. Datasets needed in `raw_data/`:
+RDD2022 (CC BY-SA 4.0) and Roboflow "Crack Segmentation Dataset"."""
+)
+
+code(
+    """\
+import os
+import sys
+import csv
+import json
+import shutil
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+
+import cv2
+import numpy as np
+import yaml
+from sklearn.model_selection import train_test_split
+
+print("Imports OK")"""
+)
+
+md("## Bootstrap -- edit `BASE` below, then run this cell")
+
+code(
+    """\
+# EDIT THIS PATH to your project folder
+BASE = Path(r"phase1_dataset_prep")
+
+BASE.mkdir(parents=True, exist_ok=True)
+os.chdir(BASE)
+if str(BASE) not in sys.path:
+    sys.path.insert(0, str(BASE))
+
+print("Working directory:", Path.cwd())"""
+)
+
+md(
+    """\
+## Unified taxonomy
+
+Writes `taxonomy_config.py` to disk in `BASE` (so the import below resolves
+even though this is a notebook, not a package), then imports it back."""
+)
+
+code(
+    '''\
+%%writefile taxonomy_config.py
+"""
+Unified distress taxonomy and per-dataset label mappings.
+"""
+
+DATASET_LICENSES = {
+    "rdd2022": "CC BY-SA 4.0 -- Arya et al., attribution required if redistributing the dataset/derivatives",
+    "roboflow_crack_seg": "Check the specific license tag on the Roboflow Universe dataset page before use (varies by uploader; commonly CC BY 4.0)",
+}
+
+UNIFIED_CLASSES = [
+    "background",
+    "longitudinal_crack",
+    "transverse_crack",
+    "alligator_crack",
+    "block_crack",
+    "pothole",
+    "raveling",
+    "rutting",
+    "patching",
+]
+
+CLASS_TO_INDEX = {name: i for i, name in enumerate(UNIFIED_CLASSES)}
+
+RDD_LABEL_MAP = {
+    "D00": "longitudinal_crack",
+    "D01": "longitudinal_crack",
+    "D10": "transverse_crack",
+    "D11": "transverse_crack",
+    "D20": "alligator_crack",
+    "D40": "pothole",
+    "D43": None,
+    "D44": None,
+}
+
+ROBOFLOW_SEG_LABEL_MAP = {
+    "crack": "longitudinal_crack",
+    "Crack": "longitudinal_crack",
+}
+
+def unified_index(dataset_label: str, mapping: dict):
+    unified_name = mapping.get(dataset_label)
+    if unified_name is None:
+        return None
+    return unified_name, CLASS_TO_INDEX[unified_name]'''
+)
+
+code(
+    """\
+from taxonomy_config import (
+    UNIFIED_CLASSES, CLASS_TO_INDEX, DATASET_LICENSES,
+    RDD_LABEL_MAP, ROBOFLOW_SEG_LABEL_MAP, unified_index,
+)
+
+print("Unified classes:", UNIFIED_CLASSES)"""
+)
+
+md("## Step 1 -- create the working directory layout")
+
+code(
+    """\
+DIRS = [
+    "raw_data/rdd2022",
+    "raw_data/roboflow_crack_seg",
+    "unified_data/detection/images",
+    "unified_data/detection/labels",
+    "unified_data/segmentation/images",
+    "unified_data/segmentation/masks",
+    "logs",
+]
+
+for d in DIRS:
+    path = BASE / d
+    path.mkdir(parents=True, exist_ok=True)
+    print(f"ok  {path}")
+
+print("\\nDirectory structure ready. Extract RDD2022 into raw_data/rdd2022/ "
+      "(PASCAL VOC: JPEGImages/ + Annotations/) and the Roboflow export into "
+      "raw_data/roboflow_crack_seg/ (data.yaml + train/valid/test), then continue.")"""
+)
+
+md("## Step 2 -- convert RDD2022 (PASCAL VOC) to the unified taxonomy")
+
+code(
+    """\
+OUT_IMAGES_DET = BASE / "unified_data/detection/images"
+OUT_LABELS_DET = BASE / "unified_data/detection/labels"
+
+BBOX_SOURCES = [
+    ("rdd2022", RDD_LABEL_MAP),
+]
+
+def convert_one_annotation(xml_path, label_map):
+    tree = ET.parse(xml_path)
+    root = tree.getroot()
+    kept_any = False
+    for obj in list(root.findall("object")):
+        name_el = obj.find("name")
+        raw_label = name_el.text.strip()
+        result = unified_index(raw_label, label_map)
+        if result is None:
+            root.remove(obj)
+            continue
+        unified_name, _ = result
+        name_el.text = unified_name
+        kept_any = True
+    return tree if kept_any else None
+
+def process_bbox_source(dataset_name, label_map, stats):
+    src_dir = BASE / "raw_data" / dataset_name
+    ann_dir = src_dir / "Annotations"
+    img_dir = src_dir / "JPEGImages"
+    if not ann_dir.exists():
+        print(f"skip  {dataset_name}: no Annotations/ folder found at {ann_dir}")
+        return
+    xml_files = sorted(ann_dir.glob("*.xml"))
+    print(f"\\n{dataset_name}: found {len(xml_files)} annotation files")
+    for xml_path in xml_files:
+        tree = convert_one_annotation(xml_path, label_map)
+        stats["seen"] += 1
+        if tree is None:
+            stats["dropped_empty"] += 1
+            continue
+        img_name = xml_path.stem + ".jpg"
+        src_img = img_dir / img_name
+        if not src_img.exists():
+            stats["missing_image"] += 1
+            continue
+        out_name = f"{dataset_name}__{xml_path.stem}"
+        shutil.copyfile(src_img, OUT_IMAGES_DET / f"{out_name}.jpg")
+        tree.write(OUT_LABELS_DET / f"{out_name}.xml")
+        stats["written"] += 1
+
+bbox_stats = {"seen": 0, "dropped_empty": 0, "missing_image": 0, "written": 0}
+for dataset_name, label_map in BBOX_SOURCES:
+    process_bbox_source(dataset_name, label_map, bbox_stats)
+
+print("\\n--- Detection conversion summary ---")
+for k, v in bbox_stats.items():
+    print(f"{k:16s}: {v}")"""
+)
+
+md("## Step 3 -- convert Roboflow YOLO segmentation polygons to mask PNGs")
+
+code(
+    """\
+OUT_IMAGES_SEG = BASE / "unified_data/segmentation/images"
+OUT_MASKS_SEG = BASE / "unified_data/segmentation/masks"
+ROBOFLOW_SRC = BASE / "raw_data" / "roboflow_crack_seg"
+SPLITS = ["train", "valid", "test"]
+
+def load_class_names(data_yaml_path):
+    with open(data_yaml_path) as f:
+        data = yaml.safe_load(f)
+    names = data["names"]
+    if isinstance(names, dict):
+        names = [names[i] for i in sorted(names.keys())]
+    return names
+
+def polygon_txt_to_mask(label_path, img_shape, class_names, stats):
+    h, w = img_shape[:2]
+    mask = np.zeros((h, w), dtype=np.uint8)
+    kept_any = False
+    if not label_path.exists():
+        return None
+    with open(label_path) as f:
+        lines = [l.strip() for l in f if l.strip()]
+    for line in lines:
+        parts = line.split()
+        class_id = int(parts[0])
+        coords = list(map(float, parts[1:]))
+        if class_id >= len(class_names):
+            stats["bad_class_id"] += 1
+            continue
+        raw_label = class_names[class_id]
+        result = unified_index(raw_label, ROBOFLOW_SEG_LABEL_MAP)
+        if result is None:
+            stats["dropped_class"] += 1
+            continue
+        _, unified_idx = result
+        points = np.array(coords, dtype=np.float32).reshape(-1, 2)
+        points[:, 0] *= w
+        points[:, 1] *= h
+        points = points.astype(np.int32)
+        cv2.fillPoly(mask, [points], color=unified_idx)
+        kept_any = True
+    return mask if kept_any else None
+
+def process_seg_split(split, stats):
+    img_dir = ROBOFLOW_SRC / split / "images"
+    label_dir = ROBOFLOW_SRC / split / "labels"
+    data_yaml = ROBOFLOW_SRC / "data.yaml"
+    if not img_dir.exists():
+        print(f"skip  {split}: no images folder at {img_dir}")
+        return
+    class_names = load_class_names(data_yaml)
+    print(f"\\n{split}: classes in source data.yaml: {class_names}")
+    img_files = sorted(list(img_dir.glob("*.jpg")) + list(img_dir.glob("*.png")))
+    print(f"{split}: found {len(img_files)} images")
+    for img_path in img_files:
+        stats["seen"] += 1
+        img = cv2.imread(str(img_path))
+        if img is None:
+            stats["unreadable_image"] += 1
+            continue
+        label_path = label_dir / (img_path.stem + ".txt")
+        mask = polygon_txt_to_mask(label_path, img.shape, class_names, stats)
+        if mask is None:
+            stats["dropped_empty"] += 1
+            continue
+        out_name = f"roboflow_crack_seg__{split}__{img_path.stem}"
+        cv2.imwrite(str(OUT_IMAGES_SEG / f"{out_name}{img_path.suffix}"), img)
+        cv2.imwrite(str(OUT_MASKS_SEG / f"{out_name}.png"), mask)
+        stats["written"] += 1
+
+seg_stats = {"seen": 0, "dropped_empty": 0, "dropped_class": 0,
+             "bad_class_id": 0, "unreadable_image": 0, "written": 0}
+
+if not ROBOFLOW_SRC.exists():
+    print(f"'{ROBOFLOW_SRC}' not found -- download the Roboflow Crack Segmentation "
+          f"Dataset (YOLOv8 segmentation export) and extract it there first.")
+else:
+    for split in SPLITS:
+        process_seg_split(split, seg_stats)
+
+print("\\n--- Segmentation conversion summary ---")
+for k, v in seg_stats.items():
+    print(f"{k:16s}: {v}")"""
+)
+
+md("## Step 4 -- stratified train/val/test split + class balance audit")
+
+code(
+    """\
+TRAIN_FRAC, VAL_FRAC, TEST_FRAC = 0.70, 0.15, 0.15
+SEED = 42
+
+def dominant_class_for_detection(xml_path):
+    tree = ET.parse(xml_path)
+    names = [obj.find("name").text for obj in tree.getroot().findall("object")]
+    return Counter(names).most_common(1)[0][0]
+
+def dominant_class_for_mask(mask_path):
+    mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
+    values, counts = np.unique(mask, return_counts=True)
+    fg = [(v, c) for v, c in zip(values, counts) if v != 0]
+    if not fg:
+        return "background"
+    top_index = max(fg, key=lambda vc: vc[1])[0]
+    return UNIFIED_CLASSES[top_index]
+
+def stratified_split(stems, labels):
+    label_counts = Counter(labels)
+    can_stratify = min(label_counts.values()) >= 2 and len(stems) >= 3
+    stratify_arg = labels if can_stratify else None
+    train_stems, temp_stems, train_labels, temp_labels = train_test_split(
+        stems, labels, train_size=TRAIN_FRAC, stratify=stratify_arg, random_state=SEED
+    )
+    val_relative = VAL_FRAC / (VAL_FRAC + TEST_FRAC)
+    temp_counts = Counter(temp_labels)
+    can_stratify_temp = min(temp_counts.values()) >= 2 and len(temp_stems) >= 2
+    stratify_temp_arg = temp_labels if can_stratify_temp else None
+    val_stems, test_stems = train_test_split(
+        temp_stems, train_size=val_relative, stratify=stratify_temp_arg, random_state=SEED
+    )
+    return train_stems, val_stems, test_stems
+
+def write_split(out_dir, name, stems):
+    with open(out_dir / f"{name}.txt", "w") as f:
+        f.write("\\n".join(stems))
+
+def audit_rows(dataset_part, labels):
+    counts = Counter(labels)
+    return [
+        {"dataset_part": dataset_part, "class": cls, "instance_count": counts.get(cls, 0)}
+        for cls in UNIFIED_CLASSES
+    ]
+
+DET_DIR = BASE / "unified_data/detection"
+SEG_DIR = BASE / "unified_data/segmentation"
+audit_rows_all = []
+
+xml_files = sorted((DET_DIR / "labels").glob("*.xml"))
+if xml_files:
+    stems = [p.stem for p in xml_files]
+    labels = [dominant_class_for_detection(p) for p in xml_files]
+    train_s, val_s, test_s = stratified_split(stems, labels)
+    write_split(DET_DIR, "train", train_s)
+    write_split(DET_DIR, "val", val_s)
+    write_split(DET_DIR, "test", test_s)
+    audit_rows_all += audit_rows("detection", labels)
+    print(f"detection: {len(train_s)} train / {len(val_s)} val / {len(test_s)} test")
+else:
+    print("detection: no XML labels found -- check Step 2 output")
+
+mask_files = sorted((SEG_DIR / "masks").glob("*.png"))
+if mask_files:
+    stems = [p.stem for p in mask_files]
+    labels = [dominant_class_for_mask(p) for p in mask_files]
+    train_s, val_s, test_s = stratified_split(stems, labels)
+    write_split(SEG_DIR, "train", train_s)
+    write_split(SEG_DIR, "val", val_s)
+    write_split(SEG_DIR, "test", test_s)
+    audit_rows_all += audit_rows("segmentation", labels)
+    print(f"segmentation: {len(train_s)} train / {len(val_s)} val / {len(test_s)} test")
+else:
+    print("segmentation: no masks found -- check Step 3 output")
+
+audit_path = BASE / "unified_data" / "dataset_audit.csv"
+with open(audit_path, "w", newline="") as f:
+    writer = csv.DictWriter(f, fieldnames=["dataset_part", "class", "instance_count"])
+    writer.writeheader()
+    writer.writerows(audit_rows_all)
+
+print(f"\\nClass balance audit written to: {audit_path}")"""
+)
+
+md(
+    """\
+## Step 5 -- build the arcgis.learn databunches
+
+Only runs the `prepare_data` calls when the `arcgis` package is importable
+(i.e. inside ArcGIS Pro's Python environment, or a clone of it). Outside
+ArcGIS Pro this cell still runs -- it just writes `class_map.json` and tells
+you to switch environments for the databunch step."""
+)
+
+code(
+    """\
+try:
+    from arcgis.learn import prepare_data
+    ARCGIS_AVAILABLE = True
+except ImportError:
+    ARCGIS_AVAILABLE = False
+    print("arcgis package not found in this environment.")
+
+class_map_path = BASE / "unified_data" / "class_map.json"
+with open(class_map_path, "w") as f:
+    json.dump({"classes": UNIFIED_CLASSES}, f, indent=2)
+print(f"wrote unified taxonomy -> {class_map_path}")
+
+if ARCGIS_AVAILABLE:
+    if any((DET_DIR / "labels").glob("*.xml")):
+        det_data = prepare_data(
+            DET_DIR, batch_size=8, chip_size=500, seed=42,
+            dataset_type="PASCAL_VOC_rectangles",
+        )
+        print("detection classes:", det_data.classes)
+    if any((SEG_DIR / "masks").glob("*.png")):
+        seg_data = prepare_data(
+            SEG_DIR, batch_size=8, chip_size=500, seed=42,
+            dataset_type="RCNN_Masks",
+        )
+        print("segmentation classes:", seg_data.classes)
+
+print("\\nPhase 1 complete.")"""
+)
+
+nb["cells"] = cells
+nb["metadata"] = {
+    "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+    "language_info": {"name": "python", "version": "3.9"},
+}
+
+out_path = Path(__file__).resolve().parent / "Phase1_Dataset_Preparation.ipynb"
+with open(out_path, "w") as f:
+    json.dump(nb, f, indent=1)
+    f.write("\n")
+
+print(f"wrote {out_path} ({len(cells)} cells)")

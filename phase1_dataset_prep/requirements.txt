@@ -1,0 +1,13 @@
+opencv-python
+numpy
+scikit-learn
+pyyaml
+Pillow
+
+# Needed only by run_phase1_notebook.py / tools/generate_synthetic_data.py:
+nbformat
+nbclient
+
+# Needed only inside ArcGIS Pro's Python environment for 05_prepare_arcgis_data.py
+# (or the notebook's Step 5 cell) -- not installable outside ArcGIS Pro:
+# arcgis

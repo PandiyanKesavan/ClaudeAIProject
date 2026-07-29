@@ -1,0 +1,6 @@
+raw_data/
+unified_data/
+logs/
+*_executed.ipynb
+__pycache__/
+*.pyc
