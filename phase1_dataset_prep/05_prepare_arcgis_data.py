@@ -54,12 +54,16 @@ def main(base: Path):
         print("detection classes:", det_data.classes)
 
     if any((seg_dir / "masks").glob("*.png")):
+        # unified_data/segmentation/masks/ are single-channel PNGs where each
+        # pixel value is a class index -- arcgis.learn's "Classified_Tiles"
+        # format for pixel classification (UnetClassifier/PSPNetClassifier/
+        # DeepLab), not "RCNN_Masks" (per-instance masks for Mask R-CNN).
         seg_data = prepare_data(
             seg_dir,
             batch_size=8,
             chip_size=500,
             seed=42,
-            dataset_type="RCNN_Masks",
+            dataset_type="Classified_Tiles",
         )
         print("segmentation classes:", seg_data.classes)
 

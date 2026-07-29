@@ -22,13 +22,10 @@ each pixel value **is** the class index — i.e. arcgis.learn's
 binary mask per object instance, for Mask R-CNN instance segmentation).
 `training_config.py` uses `"Classified_Tiles"`.
 
-Phase 1's `05_prepare_arcgis_data.py` / notebook Step 5 currently pass
-`dataset_type="RCNN_Masks"` for the same mask format — that mismatch was
-carried over from the original design and will error against real data
-inside ArcGIS Pro. If you want, it should be changed to `"Classified_Tiles"`
-there too (or switched to `MaskRCNN` + genuinely separate per-instance masks
-if instance segmentation is actually what's wanted, which is a bigger
-change to Phase 1's mask conversion).
+Phase 1's `05_prepare_arcgis_data.py` and notebook Step 5 originally used
+`dataset_type="RCNN_Masks"` for the same mask format, which would have
+errored against real data inside ArcGIS Pro — this has since been fixed to
+`"Classified_Tiles"` there too, so Phase 1 and Phase 2 are now consistent.
 
 ## Requires ArcGIS Pro
 

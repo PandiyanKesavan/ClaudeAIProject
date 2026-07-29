@@ -38,10 +38,17 @@ dataset prep    ->    model training   ->    condition ranking    ->    GIS inte
                                                 Python scoring)           Python aggregation)
 ```
 
+## Running the pipeline for real
+
+Each phase's README documents what was actually run and validated in this
+repo's dev sandbox (mostly synthetic data + dry runs, since ArcGIS Pro
+isn't available there). For the step-by-step guide to running all four
+phases against real datasets, a real ArcGIS Pro environment, and your own
+road network to get real results, see **[RUNNING_THE_PIPELINE.md](RUNNING_THE_PIPELINE.md)**.
+
 ## Known open items
 
-- Phase 1's `05_prepare_arcgis_data.py` (and its notebook Step 5) use
-  `dataset_type="RCNN_Masks"` for the segmentation databunch, but Phase 1's
-  mask format (pixel value = class index) is actually arcgis.learn's
-  `"Classified_Tiles"` format — Phase 2 onward already use the correct
-  value. Not fixed in Phase 1 itself yet.
+- Everything that depends on `arcgis.learn` or `arcpy` (Phase 2 training,
+  Phase 3 Step 1 inference, Phase 4 Steps 1 & 3) has been validated for
+  syntax and control flow, but not executed against a real ArcGIS Pro
+  install — that requires the actual ArcGIS Pro environment.

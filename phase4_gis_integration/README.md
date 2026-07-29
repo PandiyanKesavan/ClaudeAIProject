@@ -127,11 +127,3 @@ outputs/
 ```
 
 `outputs/` is gitignored — it's run artifacts, not source.
-
-## Known open items from earlier phases
-
-- Phase 1's `05_prepare_arcgis_data.py` (and its notebook Step 5) use
-  `dataset_type="RCNN_Masks"` for the segmentation databunch, but Phase
-  1's mask format (pixel value = class index) is actually arcgis.learn's
-  `"Classified_Tiles"` format — Phase 2 already uses the correct value.
-  Not fixed in Phase 1 yet; flag if you want it changed there too.
