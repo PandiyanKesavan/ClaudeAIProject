@@ -1,0 +1,10 @@
+# Training in this folder requires ArcGIS Pro's Python environment (or a
+# clone of it) with the `arcgis` package -- it is not pip-installable as a
+# standalone package outside that environment. See README.md.
+#
+#   arcgis
+
+# Needed only for the headless notebook runner (run_phase2_notebook.py),
+# inside the same cloned ArcGIS Pro environment:
+nbformat
+nbclient

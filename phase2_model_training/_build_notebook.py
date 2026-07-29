@@ -1,0 +1,226 @@
+"""
+One-off generator for Phase2_Model_Training.ipynb. Run this whenever the
+notebook content needs to change, instead of hand-editing the .ipynb JSON.
+"""
+import json
+from pathlib import Path
+
+import nbformat as nbf
+
+nb = nbf.v4.new_notebook()
+cells = []
+
+
+def md(src):
+    cells.append(nbf.v4.new_markdown_cell(src))
+
+
+def code(src):
+    cells.append(nbf.v4.new_code_cell(src))
+
+
+md(
+    """\
+# Phase 2 -- Model Training
+
+GeoAI Road Crack Detection project -- trains a crack/distress object
+detector (SingleShotDetector) and a pixel-classification segmenter
+(UnetClassifier) on the unified dataset produced by Phase 1.
+
+Requires ArcGIS Pro's Python environment, or a clone of it with `arcgis`
+installed. Run the cells in order, top to bottom."""
+)
+
+code(
+    """\
+import os
+import sys
+import json
+from pathlib import Path
+
+print("Imports OK")"""
+)
+
+md("## Bootstrap -- edit `DATA_DIR` below if Phase 1's output lives elsewhere")
+
+code(
+    """\
+# EDIT THIS PATH if Phase 1's unified_data/ folder is somewhere else
+DATA_DIR = Path(r"../phase1_dataset_prep/unified_data")
+
+MODELS_DIR = Path("models")
+LOGS_DIR = Path("logs")
+MODELS_DIR.mkdir(parents=True, exist_ok=True)
+LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
+if str(Path.cwd()) not in sys.path:
+    sys.path.insert(0, str(Path.cwd()))
+
+print("DATA_DIR:", DATA_DIR.resolve())
+print("MODELS_DIR:", MODELS_DIR.resolve())"""
+)
+
+md(
+    """\
+## Training config
+
+Writes `training_config.py` to disk (so it can be imported like a normal
+module even though this is a notebook), then imports it back."""
+)
+
+code(
+    '''\
+%%writefile training_config.py
+"""
+Shared hyperparameters for Phase 2 model training (arcgis.learn).
+"""
+
+SEED = 42
+
+DETECTION = {
+    "dataset_type": "PASCAL_VOC_rectangles",
+    "batch_size": 8,
+    "chip_size": 500,
+    "backbone": "resnet34",
+    "grids": [4],
+    "zooms": [1.0],
+    "ratios": [[1.0, 1.0]],
+    "epochs": 25,
+    "model_name": "ssd_crack_detector",
+}
+
+SEGMENTATION = {
+    # Phase 1's masks are single-channel PNGs with pixel value == class index,
+    # i.e. arcgis.learn's "Classified_Tiles" format (pixel classification),
+    # NOT "RCNN_Masks" (per-instance masks for Mask R-CNN).
+    "dataset_type": "Classified_Tiles",
+    "batch_size": 8,
+    "chip_size": 500,
+    "backbone": "resnet34",
+    "epochs": 40,
+    "model_name": "unet_crack_segmenter",
+}'''
+)
+
+code(
+    """\
+from training_config import DETECTION, SEGMENTATION, SEED
+
+print("Detection config:", DETECTION)
+print("Segmentation config:", SEGMENTATION)"""
+)
+
+md("## Step 1 -- train the detector (SingleShotDetector)")
+
+code(
+    """\
+try:
+    from arcgis.learn import SingleShotDetector, prepare_data
+    ARCGIS_AVAILABLE = True
+except ImportError:
+    ARCGIS_AVAILABLE = False
+    print("arcgis package not found in this environment -- switch to ArcGIS Pro's "
+          "Python environment (with your cloned env active) to run this cell for real.")
+
+det_dir = DATA_DIR / "detection"
+detection_metrics = None
+
+if ARCGIS_AVAILABLE and any((det_dir / "labels").glob("*.xml")):
+    det_data = prepare_data(
+        det_dir, batch_size=DETECTION["batch_size"], chip_size=DETECTION["chip_size"],
+        dataset_type=DETECTION["dataset_type"], seed=SEED,
+    )
+    print("detection classes:", det_data.classes)
+
+    detector = SingleShotDetector(
+        det_data, backbone=DETECTION["backbone"], grids=DETECTION["grids"],
+        zooms=DETECTION["zooms"], ratios=DETECTION["ratios"],
+    )
+    suggested_lr = detector.lr_find()
+    print("suggested lr:", suggested_lr)
+
+    detector.fit(epochs=DETECTION["epochs"], lr=suggested_lr)
+
+    detection_metrics = detector.average_precision_score(detect_thresh=0.5, iou_thresh=0.5)
+    print("per-class average precision:", detection_metrics)
+
+    detector.save(DETECTION["model_name"], path=str(MODELS_DIR), publish=False)
+    print(f"saved detection model -> {MODELS_DIR / DETECTION['model_name']}")
+
+    with open(LOGS_DIR / "detection_metrics.json", "w") as f:
+        json.dump({"epochs": DETECTION["epochs"], "average_precision": detection_metrics}, f, indent=2)
+else:
+    print("Skipping detector training: arcgis unavailable or no detection labels found "
+          f"under {det_dir / 'labels'} (run Phase 1's conversion steps first).")"""
+)
+
+md("## Step 2 -- train the segmenter (UnetClassifier)")
+
+code(
+    """\
+try:
+    from arcgis.learn import UnetClassifier
+    ARCGIS_AVAILABLE = True
+except ImportError:
+    ARCGIS_AVAILABLE = False
+
+seg_dir = DATA_DIR / "segmentation"
+segmentation_metrics = None
+
+if ARCGIS_AVAILABLE and any((seg_dir / "masks").glob("*.png")):
+    seg_data = prepare_data(
+        seg_dir, batch_size=SEGMENTATION["batch_size"], chip_size=SEGMENTATION["chip_size"],
+        dataset_type=SEGMENTATION["dataset_type"], seed=SEED,
+    )
+    print("segmentation classes:", seg_data.classes)
+
+    segmenter = UnetClassifier(seg_data, backbone=SEGMENTATION["backbone"])
+    suggested_lr = segmenter.lr_find()
+    print("suggested lr:", suggested_lr)
+
+    segmenter.fit(epochs=SEGMENTATION["epochs"], lr=suggested_lr)
+
+    segmentation_metrics = segmenter.mIOU()
+    print("per-class mean IoU:", segmentation_metrics)
+
+    segmenter.save(SEGMENTATION["model_name"], path=str(MODELS_DIR), publish=False)
+    print(f"saved segmentation model -> {MODELS_DIR / SEGMENTATION['model_name']}")
+
+    with open(LOGS_DIR / "segmentation_metrics.json", "w") as f:
+        json.dump({"epochs": SEGMENTATION["epochs"], "mean_iou": segmentation_metrics}, f, indent=2)
+else:
+    print("Skipping segmenter training: arcgis unavailable or no masks found "
+          f"under {seg_dir / 'masks'} (run Phase 1's conversion steps first).")"""
+)
+
+md("## Step 3 -- consolidated evaluation report")
+
+code(
+    """\
+report = {}
+if detection_metrics is not None:
+    report["detection"] = {"average_precision": detection_metrics}
+if segmentation_metrics is not None:
+    report["segmentation"] = {"mean_iou": segmentation_metrics}
+
+report_path = LOGS_DIR / "evaluation_report.json"
+with open(report_path, "w") as f:
+    json.dump(report, f, indent=2)
+
+print(f"wrote consolidated evaluation report -> {report_path}")
+print(json.dumps(report, indent=2))
+print("\\nPhase 2 complete.")"""
+)
+
+nb["cells"] = cells
+nb["metadata"] = {
+    "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+    "language_info": {"name": "python", "version": "3.9"},
+}
+
+out_path = Path(__file__).resolve().parent / "Phase2_Model_Training.ipynb"
+with open(out_path, "w") as f:
+    json.dump(nb, f, indent=1)
+    f.write("\n")
+
+print(f"wrote {out_path} ({len(cells)} cells)")

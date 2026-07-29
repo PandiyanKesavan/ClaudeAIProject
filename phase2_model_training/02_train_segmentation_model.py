@@ -1,0 +1,90 @@
+"""
+Phase 2, Step 2 -- train a pixel-classification segmenter (UnetClassifier) on
+the unified segmentation dataset produced by Phase 1.
+
+Phase 1's unified_data/segmentation/masks/ are single-channel PNGs where each
+pixel value is a class index (0=background, 1=longitudinal_crack, ...), i.e.
+arcgis.learn's "Classified_Tiles" format -- see training_config.py.
+
+Requires ArcGIS Pro's Python environment, or a clone of it with `arcgis`
+installed.
+
+Usage:
+    python 02_train_segmentation_model.py [--data-dir PATH] [--epochs N]
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from training_config import SEGMENTATION, MODELS_DIR, LOGS_DIR, SEED, DEFAULT_DATA_DIR
+
+try:
+    from arcgis.learn import UnetClassifier, prepare_data
+
+    ARCGIS_AVAILABLE = True
+except ImportError:
+    ARCGIS_AVAILABLE = False
+
+
+def main(data_dir: Path, epochs: int):
+    seg_dir = data_dir / "segmentation"
+    if not seg_dir.exists():
+        print(f"segmentation dataset not found at {seg_dir} -- run Phase 1 first.")
+        return
+    if not any((seg_dir / "masks").glob("*.png")):
+        print(f"no masks found under {seg_dir / 'masks'} -- run Phase 1's conversion steps first.")
+        return
+
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
+    if not ARCGIS_AVAILABLE:
+        print(
+            "arcgis package not found in this environment. Run this step from "
+            "ArcGIS Pro's Python Command Prompt (with your cloned environment "
+            "active) to actually train the segmenter."
+        )
+        return
+
+    data = prepare_data(
+        seg_dir,
+        batch_size=SEGMENTATION["batch_size"],
+        chip_size=SEGMENTATION["chip_size"],
+        dataset_type=SEGMENTATION["dataset_type"],
+        seed=SEED,
+    )
+    print("segmentation classes:", data.classes)
+
+    model = UnetClassifier(data, backbone=SEGMENTATION["backbone"])
+
+    suggested_lr = model.lr_find()
+    print("suggested lr:", suggested_lr)
+
+    model.fit(epochs=epochs, lr=suggested_lr)
+
+    miou = model.mIOU()
+    print("per-class mean IoU:", miou)
+
+    model_dir = MODELS_DIR / SEGMENTATION["model_name"]
+    model.save(SEGMENTATION["model_name"], path=str(MODELS_DIR), publish=False)
+    print(f"saved segmentation model -> {model_dir}")
+
+    metrics_path = LOGS_DIR / "segmentation_metrics.json"
+    with open(metrics_path, "w") as f:
+        json.dump({"epochs": epochs, "mean_iou": miou}, f, indent=2)
+    print(f"wrote metrics -> {metrics_path}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=DEFAULT_DATA_DIR,
+        help="Path to Phase 1's unified_data/ folder (default: ../phase1_dataset_prep/unified_data).",
+    )
+    parser.add_argument("--epochs", type=int, default=SEGMENTATION["epochs"])
+    args = parser.parse_args()
+    main(args.data_dir, args.epochs)

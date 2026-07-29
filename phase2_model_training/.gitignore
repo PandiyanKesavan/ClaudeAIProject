@@ -1,0 +1,5 @@
+models/
+logs/
+*_executed.ipynb
+__pycache__/
+*.pyc
