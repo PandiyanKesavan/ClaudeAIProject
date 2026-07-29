@@ -20,4 +20,28 @@ vision (detection/segmentation models) with geospatial (ArcGIS) tooling.
   distress-type summary and a 0-100 condition score (heuristic, not a
   calibrated PCI standard). Scoring logic has no ArcGIS dependency. See
   `phase3_condition_assessment/README.md`.
-- [ ] Phase 4 (GIS survey-data integration): not yet implemented.
+- [x] **Phase 4 — GIS Integration** (`phase4_gis_integration/`): joins
+  Phase 3's per-image condition scores onto road segment geometry (arcpy,
+  ArcGIS Pro only) and rolls them up into per-segment and network-level
+  condition summaries (pure Python, no ArcGIS dependency). See
+  `phase4_gis_integration/README.md`.
+
+## Pipeline
+
+```
+Phase 1              Phase 2                Phase 3                    Phase 4
+dataset prep    ->    model training   ->    condition ranking    ->    GIS integration
+(taxonomy +           (SingleShotDetector    (per-image distress-       (segment join +
+ RDD2022/Roboflow      + UnetClassifier       type + condition           network-level
+ conversion)           via arcgis.learn)       score via arcgis.learn    condition summary
+                                                inference + pure          via arcpy + pure
+                                                Python scoring)           Python aggregation)
+```
+
+## Known open items
+
+- Phase 1's `05_prepare_arcgis_data.py` (and its notebook Step 5) use
+  `dataset_type="RCNN_Masks"` for the segmentation databunch, but Phase 1's
+  mask format (pixel value = class index) is actually arcgis.learn's
+  `"Classified_Tiles"` format — Phase 2 onward already use the correct
+  value. Not fixed in Phase 1 itself yet.

@@ -1,0 +1,10 @@
+# Steps 1 and 3 (the spatial join and the geometry export) require ArcGIS
+# Pro's Python environment -- arcpy is not pip-installable standalone.
+#   arcpy
+
+# Needed only for the headless notebook runner (run_phase4_notebook.py),
+# inside the same cloned ArcGIS Pro environment:
+nbformat
+nbclient
+
+# Step 2 (aggregation) needs nothing beyond the Python standard library.
