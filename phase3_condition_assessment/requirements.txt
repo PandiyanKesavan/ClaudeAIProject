@@ -1,0 +1,10 @@
+numpy
+Pillow
+
+# Needed only for the headless notebook runner (run_phase3_notebook.py):
+nbformat
+nbclient
+
+# Needed only for Step 1 (01_run_inference.py / the notebook's Step 1 cell),
+# inside ArcGIS Pro's Python environment -- not pip-installable standalone:
+#   arcgis

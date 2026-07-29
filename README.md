@@ -14,6 +14,10 @@ vision (detection/segmentation models) with geospatial (ArcGIS) tooling.
   crack/distress object detector (SingleShotDetector) and a pixel
   classification segmenter (UnetClassifier) on Phase 1's unified dataset via
   arcgis.learn. Requires ArcGIS Pro. See `phase2_model_training/README.md`.
-- [ ] Phase 3 (condition ranking + distress-type classification derived from
-  trained model outputs): not yet implemented.
+- [x] **Phase 3 — Condition Ranking & Distress-Type Classification**
+  (`phase3_condition_assessment/`): runs the Phase 2 models over an image
+  folder, then combines both models' predictions per image into a
+  distress-type summary and a 0-100 condition score (heuristic, not a
+  calibrated PCI standard). Scoring logic has no ArcGIS dependency. See
+  `phase3_condition_assessment/README.md`.
 - [ ] Phase 4 (GIS survey-data integration): not yet implemented.
