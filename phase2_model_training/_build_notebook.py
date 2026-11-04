@@ -144,7 +144,9 @@ if ARCGIS_AVAILABLE and any((det_dir / "labels").glob("*.xml")):
     detection_metrics = detector.average_precision_score(detect_thresh=0.5, iou_thresh=0.5)
     print("per-class average precision:", detection_metrics)
 
-    detector.save(DETECTION["model_name"], path=str(MODELS_DIR), publish=False)
+    # save()'s directory argument is the full path passed as name_or_path
+    # itself -- there is no separate path= kwarg.
+    detector.save(str(MODELS_DIR / DETECTION["model_name"]), publish=False)
     print(f"saved detection model -> {MODELS_DIR / DETECTION['model_name']}")
 
     with open(LOGS_DIR / "detection_metrics.json", "w") as f:
@@ -183,7 +185,9 @@ if ARCGIS_AVAILABLE and any((seg_dir / "masks").glob("*.png")):
     segmentation_metrics = segmenter.mIOU()
     print("per-class mean IoU:", segmentation_metrics)
 
-    segmenter.save(SEGMENTATION["model_name"], path=str(MODELS_DIR), publish=False)
+    # save()'s directory argument is the full path passed as name_or_path
+    # itself -- there is no separate path= kwarg.
+    segmenter.save(str(MODELS_DIR / SEGMENTATION["model_name"]), publish=False)
     print(f"saved segmentation model -> {MODELS_DIR / SEGMENTATION['model_name']}")
 
     with open(LOGS_DIR / "segmentation_metrics.json", "w") as f:

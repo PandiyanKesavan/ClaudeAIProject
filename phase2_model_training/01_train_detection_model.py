@@ -71,7 +71,11 @@ def main(data_dir: Path, epochs: int):
     print("per-class average precision:", ap)
 
     model_dir = MODELS_DIR / DETECTION["model_name"]
-    model.save(DETECTION["model_name"], path=str(MODELS_DIR), publish=False)
+    # save()'s directory argument is the full path passed as name_or_path
+    # itself -- there is no separate path= kwarg (passing one collides with
+    # an internal use of that name and raises
+    # "got multiple values for argument 'path'").
+    model.save(str(model_dir), publish=False)
     print(f"saved detection model -> {model_dir}")
 
     metrics_path = LOGS_DIR / "detection_metrics.json"

@@ -68,7 +68,11 @@ def main(data_dir: Path, epochs: int):
     print("per-class mean IoU:", miou)
 
     model_dir = MODELS_DIR / SEGMENTATION["model_name"]
-    model.save(SEGMENTATION["model_name"], path=str(MODELS_DIR), publish=False)
+    # save()'s directory argument is the full path passed as name_or_path
+    # itself -- there is no separate path= kwarg (passing one collides with
+    # an internal use of that name and raises
+    # "got multiple values for argument 'path'").
+    model.save(str(model_dir), publish=False)
     print(f"saved segmentation model -> {model_dir}")
 
     metrics_path = LOGS_DIR / "segmentation_metrics.json"
