@@ -51,13 +51,16 @@ def evaluate_detection(data_dir: Path, report: dict):
 
 
 def evaluate_segmentation(data_dir: Path, report: dict):
-    seg_dir = data_dir / "segmentation"
+    # unified_data/segmentation_export/ is Phase 1's
+    # 06_export_segmentation_training_data.py output (the real ArcGIS
+    # export), not the raw unified_data/segmentation/ images+labels pair.
+    seg_dir = data_dir / "segmentation_export"
     model_dir = MODELS_DIR / SEGMENTATION["model_name"]
     emd_path = model_dir / f"{SEGMENTATION['model_name']}.emd"
     if not emd_path.exists():
         print(f"skip segmentation: no trained model at {emd_path} -- run 02_train_segmentation_model.py first.")
         return
-    if not any((seg_dir / "labels").glob("*.png")):
+    if not seg_dir.exists() or not any(seg_dir.iterdir()):
         print(f"skip segmentation: no dataset at {seg_dir}")
         return
 

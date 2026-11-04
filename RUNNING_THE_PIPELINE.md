@@ -111,6 +111,24 @@ If a class has zero instances, your source dataset extraction or label
 mapping (`taxonomy_config.py`) needs a look before Phase 2 will be able to
 learn that class at all.
 
+**Required before Phase 2 segmentation training** — `arcgis.learn`'s
+`prepare_data(dataset_type="Classified_Tiles")` needs ArcGIS Pro's own
+"Export Training Data For Deep Learning" export format, not Phase 1's raw
+`unified_data/segmentation/images/+labels/` PNGs. Run, in ArcGIS Pro's
+Python environment, starting with a small `--limit` to sanity check the
+output before running the whole dataset (can use noticeably more disk
+space than the source images — one 256x256 test image produced 16 tiles):
+
+```bash
+python 06_export_segmentation_training_data.py --limit 2
+# inspect unified_data/segmentation_export/, then run the full dataset:
+python 06_export_segmentation_training_data.py
+```
+
+See `phase1_dataset_prep/README.md`'s "Step 6" section for why this is
+needed and what it does under the hood (classified-raster conversion +
+the real ArcGIS export tool).
+
 Equivalent notebook: open `Phase1_Dataset_Preparation.ipynb` in ArcGIS
 Pro's Notebook pane or Jupyter, edit `BASE`, run top to bottom. Headless:
 `python run_phase1_notebook.py --base-dir "<path>"`.

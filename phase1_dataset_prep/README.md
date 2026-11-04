@@ -40,7 +40,8 @@ phase1_dataset_prep/
 ├── 03_convert_roboflow_seg.py    # YOLO polygons -> unified taxonomy PNG masks (segmentation)
 ├── 04_split_and_audit.py         # stratified train/val/test split + class balance CSV
 ├── 05_prepare_arcgis_data.py     # arcgis.learn prepare_data databunches (ArcGIS Pro only)
-├── Phase1_Dataset_Preparation.ipynb   # same 5 steps as one notebook
+├── 06_export_segmentation_training_data.py  # real ArcGIS export for segmentation training (ArcGIS Pro only)
+├── Phase1_Dataset_Preparation.ipynb   # steps 1-5 as one notebook (see note on Step 6 below)
 ├── run_phase1_notebook.py        # headless notebook runner (nbclient/nbconvert)
 ├── _build_notebook.py            # regenerates the .ipynb from source -- edit this, not the JSON
 ├── tools/generate_synthetic_data.py  # fake RDD2022 + Roboflow data for testing the pipeline
@@ -59,10 +60,40 @@ python 02_convert_rdd2022.py
 python 03_convert_roboflow_seg.py
 python 04_split_and_audit.py
 python 05_prepare_arcgis_data.py   # full databunch build requires ArcGIS Pro's `arcgis` package
+python 06_export_segmentation_training_data.py --limit 2   # ArcGIS Pro only -- see below, test with --limit first
 ```
 
 Every script accepts `--base PATH` to target a project folder other than
 its own directory (default).
+
+## Important: Step 6 is required before Phase 2 segmentation training
+
+`05_prepare_arcgis_data.py`'s own databunch build and Phase 2's segmentation
+training both call `arcgis.learn.prepare_data(dataset_type="Classified_Tiles")`,
+which does **not** just want the `unified_data/segmentation/images/+labels/`
+PNG pair Step 3 produces — confirmed via a live `UnboundLocalError` inside
+`arcgis.learn`'s own source (`get_y_func(x, ext=right)`, with `right` never
+assigned). It expects the actual output of ArcGIS Pro's **"Export Training
+Data For Deep Learning"** tool: image/label chips plus
+`esri_accumulated_stats.json` and an `.emd` file.
+
+`06_export_segmentation_training_data.py` automates that: for every
+image/label pair, it converts the label PNG into a proper classified raster
+(`Copy Raster` → `Build Raster Attribute Table` → `Set Raster Properties`
+with `Data Type = Thematic` — needed to clear ArcGIS's **"Error 002090:
+Raster is not thematic"**, confirmed interactively in ArcGIS Pro), then runs
+`arcpy.ia.ExportTrainingDataForDeepLearning` (confirmed working with 256×256
+tiles, 128×128 stride, TIFF chips), accumulating every image's chips into one
+combined `unified_data/segmentation_export/` folder.
+
+Requires ArcGIS Pro's Python environment (arcpy + Image Analyst extension).
+**Start with `--limit 2` or `--limit 3`** to confirm the output looks right
+before running it over the whole dataset — each image can produce multiple
+tiles (confirmed: one 256×256 image produced 16 tiles at 128 stride), so a
+full run can use meaningfully more disk space than the source images did.
+
+This step is **not yet part of the notebook** (`Phase1_Dataset_Preparation.ipynb`
+only covers Steps 1-5) — run it as a standalone script for now.
 
 ## Running as a notebook
 
@@ -108,10 +139,15 @@ python 02_convert_rdd2022.py
 python 03_convert_roboflow_seg.py
 python 04_split_and_audit.py
 python 05_prepare_arcgis_data.py
+python 06_export_segmentation_training_data.py --limit 2   # ArcGIS Pro only
 ```
 
 This is for validating the pipeline logic only — the synthetic images are
-random noise, not usable for training a real model.
+random noise, not usable for training a real model. `06_export_segmentation_training_data.py`'s
+dataset-existence checks were validated this way (outside ArcGIS Pro, it
+correctly reports "arcpy not found" once given real images/labels to find);
+the actual `arcpy`/`arcgis.ia` export calls were confirmed working
+interactively in ArcGIS Pro, not via this synthetic-data path.
 
 ## Output
 
@@ -120,9 +156,9 @@ unified_data/
 ├── detection/{images,labels}/     # unified-taxonomy VOC XML + matching JPGs
 ├── detection/{train,val,test}.txt # stratified split (by dominant class per sample)
 ├── segmentation/{images,labels}/  # unified-taxonomy PNG masks + matching images
-│                                 #   (named "labels", not "masks" -- arcgis.learn's
-│                                 #   prepare_data(dataset_type="Classified_Tiles") hardcodes that name)
+│                                 #   (intermediate input to Step 6, NOT what Phase 2 trains from)
 ├── segmentation/{train,val,test}.txt
+├── segmentation_export/           # from Step 6 -- the real ArcGIS export Phase 2 actually trains from
 ├── dataset_audit.csv              # per-class instance counts, detection + segmentation
 └── class_map.json                 # UNIFIED_CLASSES, for downstream training scripts
 ```

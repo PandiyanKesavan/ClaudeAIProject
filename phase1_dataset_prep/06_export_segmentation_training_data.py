@@ -1,0 +1,152 @@
+"""
+Phase 1, Step 6 -- convert the hand-built segmentation labels (plain PNGs,
+class index per pixel) into a real ArcGIS "classified raster" and run
+ArcGIS Pro's own Export Training Data For Deep Learning tool over every
+image/label pair, accumulating into one combined export folder.
+
+Why this step exists: arcgis.learn's prepare_data(dataset_type=
+"Classified_Tiles") does not just want an images/ + labels/ folder pair --
+it expects the actual output of ArcGIS Pro's "Export Training Data For Deep
+Learning" tool (images/labels/ chips plus esri_accumulated_stats.json and
+an .emd file). A plain PNG label also isn't usable as that tool's "Input
+Class Value Raster" as-is: ArcGIS requires it to be flagged "thematic" and
+have a raster attribute table (RAT), or the tool fails with
+"Error 002090: Raster is not thematic." This script reproduces, per image,
+the exact sequence confirmed working interactively in ArcGIS Pro:
+
+    Copy Raster (PNG -> 8-bit TIFF)
+    -> Build Raster Attribute Table
+    -> Set Raster Properties (Data Type = Thematic)
+    -> Export Training Data For Deep Learning (metadata_format=Classified_Tiles)
+
+Requires ArcGIS Pro's Python environment (arcpy + the Image Analyst
+extension). The arcpy.ia.ExportTrainingDataForDeepLearning call below uses
+only the parameters confirmed via a successful interactive run in ArcGIS
+Pro (tile size 256x256, stride 128x128, TIFF chips, default/unset
+reference system, class value field, buffer radius, etc.) -- everything
+not explicitly passed here is left at the tool's own default, to minimize
+the chance of a wrong keyword name. If a parameter name below turns out to
+be wrong, ArcGIS will raise a clear error naming it (unlike the
+UnboundLocalError this whole step exists to avoid).
+
+Usage:
+    python 06_export_segmentation_training_data.py [--base BASE] [--limit N]
+        [--tile-size 256] [--stride 128]
+
+Start with --limit 2 or 3 to confirm the output folder looks right before
+running it over the whole dataset -- each image can produce multiple tiles
+(confirmed: one 256x256 test image produced 16 tiles with 128-stride), so
+watch disk space on a full run.
+"""
+import argparse
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+try:
+    import arcpy
+
+    ARCPY_AVAILABLE = True
+except ImportError:
+    ARCPY_AVAILABLE = False
+
+DEFAULT_TILE_SIZE = 256
+DEFAULT_STRIDE = 128
+
+
+def convert_label_to_thematic_tif(label_png: Path, scratch_dir: Path) -> Path:
+    """PNG (class index per pixel) -> 8-bit TIFF, with a raster attribute
+    table built and the Data Type explicitly set to Thematic -- the exact
+    sequence confirmed to clear ArcGIS's "Error 002090: Raster is not
+    thematic" for the Export Training Data For Deep Learning tool."""
+    tif_path = scratch_dir / f"{label_png.stem}.tif"
+    arcpy.management.CopyRaster(str(label_png), str(tif_path), pixel_type="8_BIT_UNSIGNED")
+    arcpy.management.BuildRasterAttributeTable(str(tif_path), "Overwrite")
+    arcpy.management.SetRasterProperties(str(tif_path), data_type="THEMATIC")
+    return tif_path
+
+
+def export_one_pair(image_path: Path, label_tif: Path, out_folder: Path, tile_size: int, stride: int):
+    arcpy.ia.ExportTrainingDataForDeepLearning(
+        in_raster=str(image_path),
+        out_folder=str(out_folder),
+        in_class_data=str(label_tif),
+        image_chip_format="TIFF",
+        tile_size_x=tile_size,
+        tile_size_y=tile_size,
+        stride_x=stride,
+        stride_y=stride,
+        metadata_format="Classified_Tiles",
+    )
+
+
+def main(base: Path, limit: int, tile_size: int, stride: int):
+    seg_dir = base / "unified_data" / "segmentation"
+    images_dir = seg_dir / "images"
+    labels_dir = seg_dir / "labels"
+    out_folder = base / "unified_data" / "segmentation_export"
+
+    if not images_dir.exists() or not labels_dir.exists():
+        print(f"expected {images_dir} and {labels_dir} -- run Phase 1's earlier steps first.")
+        return
+
+    if not ARCPY_AVAILABLE:
+        print(
+            "arcpy not found in this environment. This step only runs inside "
+            "ArcGIS Pro's Python environment (with the Image Analyst extension)."
+        )
+        return
+
+    out_folder.mkdir(parents=True, exist_ok=True)
+
+    label_files = sorted(labels_dir.glob("*.png"))
+    if limit:
+        label_files = label_files[:limit]
+    print(f"processing {len(label_files)} image/label pairs -> {out_folder}")
+
+    with tempfile.TemporaryDirectory(prefix="phase1_seg_export_") as scratch:
+        scratch_dir = Path(scratch)
+        written, skipped = 0, 0
+        for i, label_path in enumerate(label_files, start=1):
+            stem = label_path.stem
+            image_path = images_dir / f"{stem}.jpg"
+            if not image_path.exists():
+                image_path = images_dir / f"{stem}.png"
+            if not image_path.exists():
+                print(f"[{i}/{len(label_files)}] skip {stem}: no matching image found")
+                skipped += 1
+                continue
+
+            try:
+                label_tif = convert_label_to_thematic_tif(label_path, scratch_dir)
+                export_one_pair(image_path, label_tif, out_folder, tile_size, stride)
+                written += 1
+                print(f"[{i}/{len(label_files)}] exported {stem}")
+            except Exception as exc:
+                print(f"[{i}/{len(label_files)}] FAILED on {stem}: {exc}")
+                skipped += 1
+
+    print(f"\ndone: {written} exported, {skipped} skipped/failed")
+    print(f"output -> {out_folder}")
+    print(
+        "Point Phase 2's segmentation training at this folder (it's the real "
+        "arcgis.learn-compatible export) -- see phase2_model_training/training_config.py."
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--base", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Only process the first N image/label pairs -- use this to test before running the full dataset.",
+    )
+    parser.add_argument("--tile-size", type=int, default=DEFAULT_TILE_SIZE)
+    parser.add_argument("--stride", type=int, default=DEFAULT_STRIDE)
+    args = parser.parse_args()
+    main(args.base, args.limit, args.tile_size, args.stride)

@@ -2,11 +2,15 @@
 Phase 2, Step 2 -- train a pixel-classification segmenter (UnetClassifier) on
 the unified segmentation dataset produced by Phase 1.
 
-Phase 1's unified_data/segmentation/labels/ are single-channel PNGs where each
-pixel value is a class index (0=background, 1=longitudinal_crack, ...), i.e.
-arcgis.learn's "Classified_Tiles" format -- see training_config.py. The folder
-must be named "labels" (not "masks") because prepare_data hardcodes that name
-when looking for the sibling label-raster folder next to "images".
+Reads from unified_data/segmentation_export/ -- the output of Phase 1's
+06_export_segmentation_training_data.py, which runs ArcGIS Pro's own
+"Export Training Data For Deep Learning" tool (metadata_format=
+"Classified_Tiles"). This is NOT the same folder as Phase 1's
+unified_data/segmentation/images+labels/ (our own hand-built PNG pairs) --
+prepare_data(dataset_type="Classified_Tiles") needs the real Esri export
+(images/labels chips plus esri_accumulated_stats.json and an .emd file),
+confirmed necessary after a plain images/+labels/ folder produced an
+UnboundLocalError inside arcgis.learn's own source. See the Phase 2 README.
 
 Requires ArcGIS Pro's Python environment, or a clone of it with `arcgis`
 installed.
@@ -31,12 +35,12 @@ except ImportError:
 
 
 def main(data_dir: Path, epochs: int):
-    seg_dir = data_dir / "segmentation"
-    if not seg_dir.exists():
-        print(f"segmentation dataset not found at {seg_dir} -- run Phase 1 first.")
-        return
-    if not any((seg_dir / "labels").glob("*.png")):
-        print(f"no masks found under {seg_dir / 'labels'} -- run Phase 1's conversion steps first.")
+    seg_dir = data_dir / "segmentation_export"
+    if not seg_dir.exists() or not any(seg_dir.iterdir()):
+        print(
+            f"segmentation export not found at {seg_dir} -- run Phase 1's "
+            "06_export_segmentation_training_data.py first (requires ArcGIS Pro)."
+        )
         return
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)

@@ -90,13 +90,16 @@ DETECTION = {
 }
 
 SEGMENTATION = {
-    # Phase 1's labels/ are single-channel PNGs with pixel value == class index,
-    # i.e. arcgis.learn's "Classified_Tiles" format (pixel classification),
-    # NOT "RCNN_Masks" (per-instance masks for Mask R-CNN). Folder must be
-    # named "labels" (not "masks") -- prepare_data hardcodes that name.
+    # Trained from unified_data/segmentation_export/ -- Phase 1's
+    # 06_export_segmentation_training_data.py output (ArcGIS Pro's real
+    # "Export Training Data For Deep Learning" tool), not a hand-built
+    # images/+labels/ PNG pair -- prepare_data needs the actual export
+    # (chips + esri_accumulated_stats.json + .emd).
     "dataset_type": "Classified_Tiles",
     "batch_size": 8,
-    "chip_size": 500,
+    # Must match (or be <=) the --tile-size used in
+    # 06_export_segmentation_training_data.py (default 256).
+    "chip_size": 256,
     "backbone": "resnet34",
     "epochs": 40,
     "model_name": "unet_crack_segmenter",
@@ -167,10 +170,10 @@ try:
 except ImportError:
     ARCGIS_AVAILABLE = False
 
-seg_dir = DATA_DIR / "segmentation"
+seg_dir = DATA_DIR / "segmentation_export"
 segmentation_metrics = None
 
-if ARCGIS_AVAILABLE and any((seg_dir / "labels").glob("*.png")):
+if ARCGIS_AVAILABLE and seg_dir.exists() and any(seg_dir.iterdir()):
     seg_data = prepare_data(
         seg_dir, batch_size=SEGMENTATION["batch_size"], chip_size=SEGMENTATION["chip_size"],
         dataset_type=SEGMENTATION["dataset_type"], seed=SEED,
@@ -194,8 +197,8 @@ if ARCGIS_AVAILABLE and any((seg_dir / "labels").glob("*.png")):
     with open(LOGS_DIR / "segmentation_metrics.json", "w") as f:
         json.dump({"epochs": SEGMENTATION["epochs"], "mean_iou": segmentation_metrics}, f, indent=2)
 else:
-    print("Skipping segmenter training: arcgis unavailable or no masks found "
-          f"under {seg_dir / 'labels'} (run Phase 1's conversion steps first).")"""
+    print("Skipping segmenter training: arcgis unavailable or no export found "
+          f"at {seg_dir} (run Phase 1's 06_export_segmentation_training_data.py first).")"""
 )
 
 md("## Step 3 -- consolidated evaluation report")

@@ -5,34 +5,48 @@ Trains the two models Phase 1's unified dataset was built for:
 - **Detection** — `SingleShotDetector` (arcgis.learn), trained on
   `unified_data/detection/` (PASCAL VOC bounding boxes)
 - **Segmentation** — `UnetClassifier` (arcgis.learn), trained on
-  `unified_data/segmentation/` (class-index PNG masks)
+  `unified_data/segmentation_export/` (ArcGIS Pro's real deep-learning
+  export — see below, **not** the raw `unified_data/segmentation/` PNGs)
 
-Both consume Phase 1's `unified_data/` output directly and share its
+Both ultimately come from Phase 1's `unified_data/` output and share its
 taxonomy (`background`, `longitudinal_crack`, `transverse_crack`,
 `alligator_crack`, `block_crack`, `pothole`, `raveling`, `rutting`,
 `patching`). Condition ranking (pavement scoring) and distress-type
 reporting are downstream of these models and not part of this phase.
 
-## Important: dataset_type and folder naming for segmentation
+## Important: segmentation needs a real ArcGIS export, not just PNGs
 
-Phase 1's `unified_data/segmentation/labels/` are single-channel PNGs where
-each pixel value **is** the class index — i.e. arcgis.learn's
-`"Classified_Tiles"` format for pixel classification (`UnetClassifier`,
-`PSPNetClassifier`, `DeepLab`), **not** `"RCNN_Masks"` (which expects one
-binary mask per object instance, for Mask R-CNN instance segmentation).
-`training_config.py` uses `"Classified_Tiles"`.
+`arcgis.learn.prepare_data(dataset_type="Classified_Tiles")` does not just
+want an `images/` + `labels/` folder of matching PNGs (Phase 1's
+`unified_data/segmentation/` output) — it expects the actual output of
+ArcGIS Pro's **"Export Training Data For Deep Learning"** tool: chips plus
+`esri_accumulated_stats.json` and an `.emd` file. Confirmed two ways,
+live, in ArcGIS Pro:
 
-That folder must also be named exactly `labels` (not `masks`) — confirmed by
-a live `UnboundLocalError` inside `arcgis.learn`'s own `prepare_data()`
-source when it was named `masks`: for `"Classified_Tiles"`, it hardcodes
-`x.parents[1] / "labels"` when looking for the label-raster folder sibling
-to `images/`, with no way to override the name. Phase 1's conversion scripts
-and this phase's training scripts both write/read `labels/`.
+1. Pointing `prepare_data` straight at `images/`+`labels/` PNGs (even once
+   correctly named `labels`, not `masks` — see below) raised
+   `UnboundLocalError: cannot access local variable 'right'` inside
+   `arcgis.learn`'s own `prepare_data()` source.
+2. Feeding a plain PNG label into **Export Training Data For Deep
+   Learning**'s "Input Class Value Raster" as-is fails with **Error
+   002090: Raster is not thematic** — ArcGIS requires a classified raster
+   with a raster attribute table (RAT) and an explicit `Thematic` data
+   type, not an arbitrary PNG.
 
-Phase 1's `05_prepare_arcgis_data.py` and notebook Step 5 originally used
-`dataset_type="RCNN_Masks"` for the same mask format, which would have
-errored against real data inside ArcGIS Pro — this has since been fixed to
-`"Classified_Tiles"` there too, so Phase 1 and Phase 2 are now consistent.
+Phase 1's `06_export_segmentation_training_data.py` handles both: for each
+image/label pair it runs `Copy Raster` (PNG → 8-bit TIFF) → `Build Raster
+Attribute Table` → `Set Raster Properties` (`Data Type = Thematic`) → `arcpy.ia.ExportTrainingDataForDeepLearning`
+(confirmed working with 256×256 tiles, 128×128 stride, TIFF chips),
+accumulating every image into one combined `unified_data/segmentation_export/`
+folder. **Run that script (in ArcGIS Pro) before segmentation training** —
+see `phase1_dataset_prep/README.md` for details.
+
+(Earlier, smaller finding along the way, also fixed: the PNG folder itself
+needed to be named `labels`, not `masks` — `prepare_data` hardcodes that
+name when looking for the label-raster folder sibling to `images/`. Phase
+1's `unified_data/segmentation/labels/` reflects that, and remains in
+place as Step 6's *input* — it's just no longer what Phase 2 trains from
+directly.)
 
 ## Requires ArcGIS Pro
 
@@ -51,8 +65,16 @@ Outside ArcGIS Pro, every script here still runs — it detects the missing
 `arcgis` import, validates that the Phase 1 dataset (and, for evaluation,
 the trained models) actually exist, and tells you what to do instead of
 crashing. That behavior is what's been tested in this repo's dev sandbox
-(no GPU/ArcGIS available there); the actual `arcgis.learn` training calls
-are untested outside ArcGIS Pro.
+(no GPU/ArcGIS available there).
+
+Live-in-ArcGIS-Pro status: **detection training has been confirmed
+working** end to end (`SingleShotDetector` trained through
+`average_precision_score()` and `save()`). **Segmentation training against
+`segmentation_export/` has not yet been confirmed** — `06_export_segmentation_training_data.py`'s
+individual pieces (Copy Raster, Build RAT, Set Raster Properties, the
+export tool itself) were each verified interactively in ArcGIS Pro, but
+the scripted batch version and `prepare_data()` reading its output are
+still pending a real run.
 
 ## Layout
 

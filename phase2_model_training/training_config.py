@@ -32,16 +32,18 @@ DETECTION = {
 }
 
 SEGMENTATION = {
-    # Phase 1's unified_data/segmentation/labels/ are single-channel PNGs
-    # where each pixel value is a class index (0=background, 1=longitudinal_crack, ...).
-    # That is arcgis.learn's "Classified_Tiles" format for pixel classification
-    # (UnetClassifier/PSPNetClassifier/DeepLab) -- NOT "RCNN_Masks", which expects
-    # one binary mask per object instance for Mask R-CNN. The folder must be
-    # named "labels" (not "masks") because prepare_data hardcodes that name.
-    # See Phase 2 README.
+    # Trained from unified_data/segmentation_export/ -- the output of Phase 1's
+    # 06_export_segmentation_training_data.py, which runs ArcGIS Pro's real
+    # "Export Training Data For Deep Learning" tool. prepare_data needs that
+    # actual export (images/labels chips + esri_accumulated_stats.json + .emd),
+    # not a hand-built images/+labels/ PNG pair -- confirmed after the latter
+    # raised an UnboundLocalError inside arcgis.learn's own source. See the
+    # Phase 2 README.
     "dataset_type": "Classified_Tiles",
     "batch_size": 8,
-    "chip_size": 500,
+    # Must match (or be <=) the --tile-size used in
+    # 06_export_segmentation_training_data.py (default 256).
+    "chip_size": 256,
     "backbone": "resnet34",
     "epochs": 40,
     "model_name": "unet_crack_segmenter",
