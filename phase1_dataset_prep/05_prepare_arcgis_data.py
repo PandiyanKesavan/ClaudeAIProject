@@ -53,11 +53,13 @@ def main(base: Path):
         )
         print("detection classes:", det_data.classes)
 
-    if any((seg_dir / "masks").glob("*.png")):
-        # unified_data/segmentation/masks/ are single-channel PNGs where each
+    if any((seg_dir / "labels").glob("*.png")):
+        # unified_data/segmentation/labels/ are single-channel PNGs where each
         # pixel value is a class index -- arcgis.learn's "Classified_Tiles"
         # format for pixel classification (UnetClassifier/PSPNetClassifier/
-        # DeepLab), not "RCNN_Masks" (per-instance masks for Mask R-CNN).
+        # DeepLab), not "RCNN_Masks" (per-instance masks for Mask R-CNN). The
+        # folder must be named "labels" (not "masks") -- prepare_data hardcodes
+        # that name when looking for the sibling label-raster folder.
         seg_data = prepare_data(
             seg_dir,
             batch_size=8,

@@ -13,14 +13,21 @@ taxonomy (`background`, `longitudinal_crack`, `transverse_crack`,
 `patching`). Condition ranking (pavement scoring) and distress-type
 reporting are downstream of these models and not part of this phase.
 
-## Important: dataset_type for segmentation
+## Important: dataset_type and folder naming for segmentation
 
-Phase 1's `unified_data/segmentation/masks/` are single-channel PNGs where
+Phase 1's `unified_data/segmentation/labels/` are single-channel PNGs where
 each pixel value **is** the class index — i.e. arcgis.learn's
 `"Classified_Tiles"` format for pixel classification (`UnetClassifier`,
 `PSPNetClassifier`, `DeepLab`), **not** `"RCNN_Masks"` (which expects one
 binary mask per object instance, for Mask R-CNN instance segmentation).
 `training_config.py` uses `"Classified_Tiles"`.
+
+That folder must also be named exactly `labels` (not `masks`) — confirmed by
+a live `UnboundLocalError` inside `arcgis.learn`'s own `prepare_data()`
+source when it was named `masks`: for `"Classified_Tiles"`, it hardcodes
+`x.parents[1] / "labels"` when looking for the label-raster folder sibling
+to `images/`, with no way to override the name. Phase 1's conversion scripts
+and this phase's training scripts both write/read `labels/`.
 
 Phase 1's `05_prepare_arcgis_data.py` and notebook Step 5 originally used
 `dataset_type="RCNN_Masks"` for the same mask format, which would have

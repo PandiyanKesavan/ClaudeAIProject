@@ -17,7 +17,7 @@ DIRS = [
     "unified_data/detection/images",
     "unified_data/detection/labels",
     "unified_data/segmentation/images",
-    "unified_data/segmentation/masks",
+    "unified_data/segmentation/labels",
     "logs",
 ]
 

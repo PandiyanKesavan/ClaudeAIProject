@@ -90,7 +90,7 @@ def main(base: Path):
     else:
         print("detection: no XML labels found -- check Step 2 output")
 
-    mask_files = sorted((seg_dir / "masks").glob("*.png"))
+    mask_files = sorted((seg_dir / "labels").glob("*.png"))
     if mask_files:
         stems = [p.stem for p in mask_files]
         labels = [dominant_class_for_mask(p) for p in mask_files]

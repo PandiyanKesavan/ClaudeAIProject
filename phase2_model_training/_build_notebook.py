@@ -90,9 +90,10 @@ DETECTION = {
 }
 
 SEGMENTATION = {
-    # Phase 1's masks are single-channel PNGs with pixel value == class index,
+    # Phase 1's labels/ are single-channel PNGs with pixel value == class index,
     # i.e. arcgis.learn's "Classified_Tiles" format (pixel classification),
-    # NOT "RCNN_Masks" (per-instance masks for Mask R-CNN).
+    # NOT "RCNN_Masks" (per-instance masks for Mask R-CNN). Folder must be
+    # named "labels" (not "masks") -- prepare_data hardcodes that name.
     "dataset_type": "Classified_Tiles",
     "batch_size": 8,
     "chip_size": 500,
@@ -169,7 +170,7 @@ except ImportError:
 seg_dir = DATA_DIR / "segmentation"
 segmentation_metrics = None
 
-if ARCGIS_AVAILABLE and any((seg_dir / "masks").glob("*.png")):
+if ARCGIS_AVAILABLE and any((seg_dir / "labels").glob("*.png")):
     seg_data = prepare_data(
         seg_dir, batch_size=SEGMENTATION["batch_size"], chip_size=SEGMENTATION["chip_size"],
         dataset_type=SEGMENTATION["dataset_type"], seed=SEED,
@@ -194,7 +195,7 @@ if ARCGIS_AVAILABLE and any((seg_dir / "masks").glob("*.png")):
         json.dump({"epochs": SEGMENTATION["epochs"], "mean_iou": segmentation_metrics}, f, indent=2)
 else:
     print("Skipping segmenter training: arcgis unavailable or no masks found "
-          f"under {seg_dir / 'masks'} (run Phase 1's conversion steps first).")"""
+          f"under {seg_dir / 'labels'} (run Phase 1's conversion steps first).")"""
 )
 
 md("## Step 3 -- consolidated evaluation report")

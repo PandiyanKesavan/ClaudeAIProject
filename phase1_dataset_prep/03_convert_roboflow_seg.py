@@ -95,7 +95,10 @@ def process_seg_split(roboflow_src, split, out_images, out_masks, stats):
 
 def main(base: Path):
     out_images = base / "unified_data/segmentation/images"
-    out_masks = base / "unified_data/segmentation/masks"
+    # Folder must be named "labels" (not "masks") -- arcgis.learn's
+    # prepare_data(dataset_type="Classified_Tiles") hardcodes that name
+    # when looking for the sibling label-raster folder next to "images".
+    out_masks = base / "unified_data/segmentation/labels"
     out_images.mkdir(parents=True, exist_ok=True)
     out_masks.mkdir(parents=True, exist_ok=True)
     roboflow_src = base / "raw_data" / "roboflow_crack_seg"

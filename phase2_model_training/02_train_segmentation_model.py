@@ -2,9 +2,11 @@
 Phase 2, Step 2 -- train a pixel-classification segmenter (UnetClassifier) on
 the unified segmentation dataset produced by Phase 1.
 
-Phase 1's unified_data/segmentation/masks/ are single-channel PNGs where each
+Phase 1's unified_data/segmentation/labels/ are single-channel PNGs where each
 pixel value is a class index (0=background, 1=longitudinal_crack, ...), i.e.
-arcgis.learn's "Classified_Tiles" format -- see training_config.py.
+arcgis.learn's "Classified_Tiles" format -- see training_config.py. The folder
+must be named "labels" (not "masks") because prepare_data hardcodes that name
+when looking for the sibling label-raster folder next to "images".
 
 Requires ArcGIS Pro's Python environment, or a clone of it with `arcgis`
 installed.
@@ -33,8 +35,8 @@ def main(data_dir: Path, epochs: int):
     if not seg_dir.exists():
         print(f"segmentation dataset not found at {seg_dir} -- run Phase 1 first.")
         return
-    if not any((seg_dir / "masks").glob("*.png")):
-        print(f"no masks found under {seg_dir / 'masks'} -- run Phase 1's conversion steps first.")
+    if not any((seg_dir / "labels").glob("*.png")):
+        print(f"no masks found under {seg_dir / 'labels'} -- run Phase 1's conversion steps first.")
         return
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)

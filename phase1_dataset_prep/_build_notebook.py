@@ -142,7 +142,7 @@ DIRS = [
     "unified_data/detection/images",
     "unified_data/detection/labels",
     "unified_data/segmentation/images",
-    "unified_data/segmentation/masks",
+    "unified_data/segmentation/labels",
     "logs",
 ]
 
@@ -222,7 +222,9 @@ md("## Step 3 -- convert Roboflow YOLO segmentation polygons to mask PNGs")
 code(
     """\
 OUT_IMAGES_SEG = BASE / "unified_data/segmentation/images"
-OUT_MASKS_SEG = BASE / "unified_data/segmentation/masks"
+# Folder must be named "labels" (not "masks") -- arcgis.learn's
+# prepare_data(dataset_type="Classified_Tiles") hardcodes that name.
+OUT_MASKS_SEG = BASE / "unified_data/segmentation/labels"
 ROBOFLOW_SRC = BASE / "raw_data" / "roboflow_crack_seg"
 SPLITS = ["train", "valid", "test"]
 
@@ -370,7 +372,7 @@ if xml_files:
 else:
     print("detection: no XML labels found -- check Step 2 output")
 
-mask_files = sorted((SEG_DIR / "masks").glob("*.png"))
+mask_files = sorted((SEG_DIR / "labels").glob("*.png"))
 if mask_files:
     stems = [p.stem for p in mask_files]
     labels = [dominant_class_for_mask(p) for p in mask_files]
@@ -423,11 +425,12 @@ if ARCGIS_AVAILABLE:
             dataset_type="PASCAL_VOC_rectangles",
         )
         print("detection classes:", det_data.classes)
-    if any((SEG_DIR / "masks").glob("*.png")):
-        # unified_data/segmentation/masks/ are single-channel PNGs where each
+    if any((SEG_DIR / "labels").glob("*.png")):
+        # unified_data/segmentation/labels/ are single-channel PNGs where each
         # pixel value is a class index -- arcgis.learn's "Classified_Tiles"
         # format for pixel classification, not "RCNN_Masks" (per-instance
-        # masks for Mask R-CNN).
+        # masks for Mask R-CNN). The folder must be named "labels" (not
+        # "masks") -- prepare_data hardcodes that name.
         seg_data = prepare_data(
             SEG_DIR, batch_size=8, chip_size=500, seed=42,
             dataset_type="Classified_Tiles",

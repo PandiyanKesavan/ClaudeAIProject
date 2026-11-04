@@ -119,7 +119,9 @@ random noise, not usable for training a real model.
 unified_data/
 ├── detection/{images,labels}/     # unified-taxonomy VOC XML + matching JPGs
 ├── detection/{train,val,test}.txt # stratified split (by dominant class per sample)
-├── segmentation/{images,masks}/   # unified-taxonomy PNG masks + matching images
+├── segmentation/{images,labels}/  # unified-taxonomy PNG masks + matching images
+│                                 #   (named "labels", not "masks" -- arcgis.learn's
+│                                 #   prepare_data(dataset_type="Classified_Tiles") hardcodes that name)
 ├── segmentation/{train,val,test}.txt
 ├── dataset_audit.csv              # per-class instance counts, detection + segmentation
 └── class_map.json                 # UNIFIED_CLASSES, for downstream training scripts

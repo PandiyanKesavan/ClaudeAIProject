@@ -32,11 +32,13 @@ DETECTION = {
 }
 
 SEGMENTATION = {
-    # Phase 1's unified_data/segmentation/masks/ are single-channel PNGs
+    # Phase 1's unified_data/segmentation/labels/ are single-channel PNGs
     # where each pixel value is a class index (0=background, 1=longitudinal_crack, ...).
     # That is arcgis.learn's "Classified_Tiles" format for pixel classification
     # (UnetClassifier/PSPNetClassifier/DeepLab) -- NOT "RCNN_Masks", which expects
-    # one binary mask per object instance for Mask R-CNN. See Phase 2 README.
+    # one binary mask per object instance for Mask R-CNN. The folder must be
+    # named "labels" (not "masks") because prepare_data hardcodes that name.
+    # See Phase 2 README.
     "dataset_type": "Classified_Tiles",
     "batch_size": 8,
     "chip_size": 500,

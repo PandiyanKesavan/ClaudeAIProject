@@ -57,7 +57,7 @@ def evaluate_segmentation(data_dir: Path, report: dict):
     if not emd_path.exists():
         print(f"skip segmentation: no trained model at {emd_path} -- run 02_train_segmentation_model.py first.")
         return
-    if not any((seg_dir / "masks").glob("*.png")):
+    if not any((seg_dir / "labels").glob("*.png")):
         print(f"skip segmentation: no dataset at {seg_dir}")
         return
 
