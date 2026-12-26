@@ -4,6 +4,17 @@ ArcGIS Pro's Python environment (or a clone with the `arcgis` package
 installed), build the arcgis.learn databunches for detection and
 segmentation training.
 
+The detection databunch check runs straight off unified_data/detection/
+(PASCAL VOC). The segmentation databunch check needs
+unified_data/segmentation_export/ -- the output of
+06_export_segmentation_training_data.py -- NOT the raw
+unified_data/segmentation/images/+labels/ PNG pair Step 3 produces. A
+hand-built PNG pair is not sufficient for
+prepare_data(dataset_type="Classified_Tiles") no matter what the label
+folder is named; confirmed live, it raises an UnboundLocalError inside
+arcgis.learn's own source either way. If segmentation_export/ doesn't
+exist yet, this step just reports that and still succeeds for detection.
+
 Usage:
     python 05_prepare_arcgis_data.py [--base BASE]
 
@@ -28,7 +39,14 @@ except ImportError:
 
 def main(base: Path):
     det_dir = base / "unified_data/detection"
-    seg_dir = base / "unified_data/segmentation"
+    # NOT unified_data/segmentation/ -- a hand-built images/+labels/ PNG pair
+    # is not sufficient for prepare_data(dataset_type="Classified_Tiles"), no
+    # matter what the label folder is named (confirmed live: raises
+    # UnboundLocalError inside arcgis.learn's own source either way).
+    # segmentation_export/ is 06_export_segmentation_training_data.py's
+    # output -- the real ArcGIS "Export Training Data For Deep Learning"
+    # export -- and must be built (in ArcGIS Pro) before this check can pass.
+    seg_dir = base / "unified_data/segmentation_export"
 
     class_map_path = base / "unified_data" / "class_map.json"
     with open(class_map_path, "w") as f:
@@ -53,21 +71,21 @@ def main(base: Path):
         )
         print("detection classes:", det_data.classes)
 
-    if any((seg_dir / "labels").glob("*.png")):
-        # unified_data/segmentation/labels/ are single-channel PNGs where each
-        # pixel value is a class index -- arcgis.learn's "Classified_Tiles"
-        # format for pixel classification (UnetClassifier/PSPNetClassifier/
-        # DeepLab), not "RCNN_Masks" (per-instance masks for Mask R-CNN). The
-        # folder must be named "labels" (not "masks") -- prepare_data hardcodes
-        # that name when looking for the sibling label-raster folder.
+    if seg_dir.exists() and any(seg_dir.iterdir()):
         seg_data = prepare_data(
             seg_dir,
             batch_size=8,
-            chip_size=500,
+            chip_size=256,  # must match (or be <=) 06's --tile-size (default 256)
             seed=42,
             dataset_type="Classified_Tiles",
         )
         print("segmentation classes:", seg_data.classes)
+    else:
+        print(
+            f"segmentation export not found at {seg_dir} -- run "
+            "06_export_segmentation_training_data.py first (requires ArcGIS "
+            "Pro), then re-run this step."
+        )
 
     print("\nPhase 1 complete.")
 

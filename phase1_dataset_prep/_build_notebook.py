@@ -401,7 +401,17 @@ md(
 Only runs the `prepare_data` calls when the `arcgis` package is importable
 (i.e. inside ArcGIS Pro's Python environment, or a clone of it). Outside
 ArcGIS Pro this cell still runs -- it just writes `class_map.json` and tells
-you to switch environments for the databunch step."""
+you to switch environments for the databunch step.
+
+The segmentation databunch needs `unified_data/segmentation_export/` --
+the output of `06_export_segmentation_training_data.py` -- NOT the raw
+`unified_data/segmentation/images/+labels/` PNG pair Step 3 produces. A
+hand-built PNG pair is not sufficient for
+`prepare_data(dataset_type="Classified_Tiles")` no matter what the label
+folder is named; confirmed live, it raises an `UnboundLocalError` inside
+arcgis.learn's own source either way. If `segmentation_export/` doesn't
+exist yet (i.e. you haven't run Step 6), this cell just reports that and
+still succeeds for detection."""
 )
 
 code(
@@ -418,6 +428,8 @@ with open(class_map_path, "w") as f:
     json.dump({"classes": UNIFIED_CLASSES}, f, indent=2)
 print(f"wrote unified taxonomy -> {class_map_path}")
 
+SEG_EXPORT_DIR = BASE / "unified_data" / "segmentation_export"
+
 if ARCGIS_AVAILABLE:
     if any((DET_DIR / "labels").glob("*.xml")):
         det_data = prepare_data(
@@ -425,17 +437,17 @@ if ARCGIS_AVAILABLE:
             dataset_type="PASCAL_VOC_rectangles",
         )
         print("detection classes:", det_data.classes)
-    if any((SEG_DIR / "labels").glob("*.png")):
-        # unified_data/segmentation/labels/ are single-channel PNGs where each
-        # pixel value is a class index -- arcgis.learn's "Classified_Tiles"
-        # format for pixel classification, not "RCNN_Masks" (per-instance
-        # masks for Mask R-CNN). The folder must be named "labels" (not
-        # "masks") -- prepare_data hardcodes that name.
+
+    if SEG_EXPORT_DIR.exists() and any(SEG_EXPORT_DIR.iterdir()):
         seg_data = prepare_data(
-            SEG_DIR, batch_size=8, chip_size=500, seed=42,
+            SEG_EXPORT_DIR, batch_size=8, chip_size=256, seed=42,
             dataset_type="Classified_Tiles",
         )
         print("segmentation classes:", seg_data.classes)
+    else:
+        print(f"segmentation export not found at {SEG_EXPORT_DIR} -- run "
+              "06_export_segmentation_training_data.py first (requires "
+              "ArcGIS Pro), then re-run this cell.")
 
 print("\\nPhase 1 complete.")"""
 )

@@ -101,6 +101,10 @@ python 04_split_and_audit.py
 python 05_prepare_arcgis_data.py   # requires ArcGIS Pro's environment for the databunch build; still works without it
 ```
 
+(`05_prepare_arcgis_data.py`'s segmentation databunch check needs Step 6, below,
+to have already run — if run first, it still succeeds for detection and just
+reports the segmentation export is missing.)
+
 Check the results before moving on:
 
 ```bash

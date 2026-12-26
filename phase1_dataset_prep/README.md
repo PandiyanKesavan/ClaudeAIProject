@@ -59,9 +59,14 @@ python 01_setup_directories.py
 python 02_convert_rdd2022.py
 python 03_convert_roboflow_seg.py
 python 04_split_and_audit.py
-python 05_prepare_arcgis_data.py   # full databunch build requires ArcGIS Pro's `arcgis` package
 python 06_export_segmentation_training_data.py --limit 2   # ArcGIS Pro only -- see below, test with --limit first
+# once the full export (no --limit) looks good:
+python 05_prepare_arcgis_data.py   # full databunch build requires ArcGIS Pro's `arcgis` package
 ```
+
+Step 5's segmentation databunch check needs Step 6's output to already exist — if
+run before Step 6, it still succeeds for detection and just reports that the
+segmentation export is missing.
 
 Every script accepts `--base PATH` to target a project folder other than
 its own directory (default).
@@ -138,8 +143,8 @@ python tools/generate_synthetic_data.py --n-rdd 18 --n-roboflow 18
 python 02_convert_rdd2022.py
 python 03_convert_roboflow_seg.py
 python 04_split_and_audit.py
-python 05_prepare_arcgis_data.py
 python 06_export_segmentation_training_data.py --limit 2   # ArcGIS Pro only
+python 05_prepare_arcgis_data.py
 ```
 
 This is for validating the pipeline logic only — the synthetic images are
