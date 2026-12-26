@@ -84,11 +84,28 @@ phase2_model_training/
 ├── 01_train_detection_model.py   # SingleShotDetector training + save
 ├── 02_train_segmentation_model.py # UnetClassifier training + save
 ├── 03_evaluate_models.py         # load saved models, report AP / mIoU on test split
+├── 04_verify_dlpk.py             # confirm each model's .dlpk exists -- see "Deep Learning Package" below
 ├── Phase2_Model_Training.ipynb   # same 3 steps as one notebook
 ├── run_phase2_notebook.py        # headless notebook runner (nbclient/nbconvert)
 ├── _build_notebook.py            # regenerates the .ipynb from source -- edit this, not the JSON
 └── requirements.txt
 ```
+
+## Deep Learning Package (.dlpk) for ArcGIS Pro
+
+No separate packaging step is needed to use these models natively in
+ArcGIS Pro (e.g. with **"Detect Objects Using Deep Learning"** /
+**"Classify Pixels Using Deep Learning"**, or to share/publish the model):
+`model.save()` in `01_train_detection_model.py` / `02_train_segmentation_model.py`
+already creates the Esri Model Definition (`.emd`) **and** the Deep
+Learning Package (`.dlpk`) together, as one operation.
+
+Run `python 04_verify_dlpk.py` after training to confirm each model's
+`.dlpk` actually landed in `models/<model_name>/` — it reports the file
+and its size if found, or tells you what to check if it's missing
+(`save_inference_file` shouldn't be set to `False`; as a fallback, ArcGIS
+Pro's **Share tab → Deep Learning** option can package an `.emd` into a
+`.dlpk` manually).
 
 ## Running as standalone scripts
 
