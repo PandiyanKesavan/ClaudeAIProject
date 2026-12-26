@@ -107,9 +107,14 @@ def main(base: Path, limit: int, tile_size: int, stride: int):
         label_files = label_files[:limit]
     print(f"processing {len(label_files)} image/label pairs -> {out_folder}")
 
-    with tempfile.TemporaryDirectory(prefix="phase1_seg_export_") as scratch:
-        scratch_dir = Path(scratch)
-        written, skipped = 0, 0
+    # mkdtemp (not TemporaryDirectory's context manager) because its bulk
+    # delete at the end can hit PermissionError on Windows if ArcGIS still
+    # holds a lock on one of the scratch rasters. Each raster is instead
+    # deleted through arcpy right after use, which releases ArcGIS's own
+    # lock on it; shutil.rmtree(ignore_errors=True) mops up whatever's left.
+    scratch_dir = Path(tempfile.mkdtemp(prefix="phase1_seg_export_"))
+    written, skipped = 0, 0
+    try:
         for i, label_path in enumerate(label_files, start=1):
             stem = label_path.stem
             image_path = images_dir / f"{stem}.jpg"
@@ -120,6 +125,7 @@ def main(base: Path, limit: int, tile_size: int, stride: int):
                 skipped += 1
                 continue
 
+            label_tif = None
             try:
                 label_tif = convert_label_to_thematic_tif(label_path, scratch_dir)
                 export_one_pair(image_path, label_tif, out_folder, tile_size, stride)
@@ -128,6 +134,18 @@ def main(base: Path, limit: int, tile_size: int, stride: int):
             except Exception as exc:
                 print(f"[{i}/{len(label_files)}] FAILED on {stem}: {exc}")
                 skipped += 1
+            finally:
+                if label_tif is not None:
+                    try:
+                        arcpy.management.Delete(str(label_tif))
+                    except Exception:
+                        pass
+    finally:
+        try:
+            arcpy.management.ClearWorkspaceCache()
+        except Exception:
+            pass
+        shutil.rmtree(scratch_dir, ignore_errors=True)
 
     print(f"\ndone: {written} exported, {skipped} skipped/failed")
     print(f"output -> {out_folder}")
