@@ -439,9 +439,13 @@ if ARCGIS_AVAILABLE:
         print("detection classes:", det_data.classes)
 
     if SEG_EXPORT_DIR.exists() and any(SEG_EXPORT_DIR.iterdir()):
+        # Without class_mapping, arcgis.learn reports classes by the raw
+        # pixel/RAT value from Step 6's export (e.g. "NoData", "1") instead
+        # of our taxonomy names -- confirmed live. This overrides that.
+        seg_class_mapping = {i: name for i, name in enumerate(UNIFIED_CLASSES)}
         seg_data = prepare_data(
-            SEG_EXPORT_DIR, batch_size=8, chip_size=256, seed=42,
-            dataset_type="Classified_Tiles",
+            SEG_EXPORT_DIR, class_mapping=seg_class_mapping, batch_size=8,
+            chip_size=256, seed=42, dataset_type="Classified_Tiles",
         )
         print("segmentation classes:", seg_data.classes)
     else:

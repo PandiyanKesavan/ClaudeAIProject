@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from training_config import DETECTION, SEGMENTATION, MODELS_DIR, LOGS_DIR, SEED, DEFAULT_DATA_DIR
+from training_config import DETECTION, SEGMENTATION, SEGMENTATION_CLASS_MAPPING, MODELS_DIR, LOGS_DIR, SEED, DEFAULT_DATA_DIR
 
 try:
     from arcgis.learn import SingleShotDetector, UnetClassifier, prepare_data
@@ -66,6 +66,7 @@ def evaluate_segmentation(data_dir: Path, report: dict):
 
     data = prepare_data(
         seg_dir,
+        class_mapping=SEGMENTATION_CLASS_MAPPING,
         batch_size=SEGMENTATION["batch_size"],
         chip_size=SEGMENTATION["chip_size"],
         dataset_type=SEGMENTATION["dataset_type"],

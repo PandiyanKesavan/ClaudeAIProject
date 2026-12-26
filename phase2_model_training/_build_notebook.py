@@ -74,6 +74,11 @@ code(
 """
 Shared hyperparameters for Phase 2 model training (arcgis.learn).
 """
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path("../phase1_dataset_prep").resolve()))
+from taxonomy_config import UNIFIED_CLASSES
 
 SEED = 42
 
@@ -103,12 +108,18 @@ SEGMENTATION = {
     "backbone": "resnet34",
     "epochs": 40,
     "model_name": "unet_crack_segmenter",
-}'''
+}
+
+# Without this, arcgis.learn reports segmentation classes by the raw
+# pixel/RAT value from Phase 1's ArcGIS export (e.g. "NoData", "1")
+# instead of our taxonomy names -- confirmed live. Pass this as
+# prepare_data's class_mapping to override that.
+SEGMENTATION_CLASS_MAPPING = {i: name for i, name in enumerate(UNIFIED_CLASSES)}'''
 )
 
 code(
     """\
-from training_config import DETECTION, SEGMENTATION, SEED
+from training_config import DETECTION, SEGMENTATION, SEGMENTATION_CLASS_MAPPING, SEED
 
 print("Detection config:", DETECTION)
 print("Segmentation config:", SEGMENTATION)"""
@@ -175,7 +186,8 @@ segmentation_metrics = None
 
 if ARCGIS_AVAILABLE and seg_dir.exists() and any(seg_dir.iterdir()):
     seg_data = prepare_data(
-        seg_dir, batch_size=SEGMENTATION["batch_size"], chip_size=SEGMENTATION["chip_size"],
+        seg_dir, class_mapping=SEGMENTATION_CLASS_MAPPING,
+        batch_size=SEGMENTATION["batch_size"], chip_size=SEGMENTATION["chip_size"],
         dataset_type=SEGMENTATION["dataset_type"], seed=SEED,
     )
     print("segmentation classes:", seg_data.classes)

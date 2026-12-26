@@ -48,6 +48,21 @@ name when looking for the label-raster folder sibling to `images/`. Phase
 place as Step 6's *input* — it's just no longer what Phase 2 trains from
 directly.)
 
+**Third finding, also fixed**: without `class_mapping`, `prepare_data`
+reports segmentation classes by the raw pixel/RAT value Step 6's export
+assigned (e.g. `['NoData', '1']`) instead of our taxonomy names — confirmed
+live. `training_config.py`'s `SEGMENTATION_CLASS_MAPPING` (`{0:
+"background", 1: "longitudinal_crack", ...}`) is now passed to every
+segmentation `prepare_data()` call to fix that. Separately: with the
+current data sources, segmentation training data only ever contains 2 of
+the 9 unified classes (`background` and `longitudinal_crack`) — the
+Roboflow Crack Segmentation Dataset only labels generic cracks; the other
+7 classes (`alligator_crack`, `pothole`, etc.) only exist in RDD2022's
+detection labels, not in any segmentation mask source. That's a data
+limitation, not a bug — the segmenter can only learn binary
+crack/no-crack segmentation until a segmentation-labeled source for the
+other distress types is added.
+
 ## Requires ArcGIS Pro
 
 `arcgis.learn` only runs inside ArcGIS Pro's Python environment or a clone

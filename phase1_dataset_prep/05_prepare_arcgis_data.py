@@ -72,8 +72,13 @@ def main(base: Path):
         print("detection classes:", det_data.classes)
 
     if seg_dir.exists() and any(seg_dir.iterdir()):
+        # Without class_mapping, arcgis.learn reports classes by the raw
+        # pixel/RAT value from 06's export (e.g. "NoData", "1") instead of
+        # our taxonomy names -- confirmed live. class_mapping overrides that.
+        class_mapping = {i: name for i, name in enumerate(UNIFIED_CLASSES)}
         seg_data = prepare_data(
             seg_dir,
+            class_mapping=class_mapping,
             batch_size=8,
             chip_size=256,  # must match (or be <=) 06's --tile-size (default 256)
             seed=42,
