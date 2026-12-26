@@ -452,6 +452,115 @@ if ARCGIS_AVAILABLE:
 print("\\nPhase 1 complete.")"""
 )
 
+md(
+    """\
+## Step 6 -- export segmentation training data for ArcGIS Pro (arcpy)
+
+`prepare_data(dataset_type="Classified_Tiles")` doesn't just want a plain
+`images/`+`labels/` PNG pair (Step 3's output) -- it expects the actual
+output of ArcGIS Pro's **"Export Training Data For Deep Learning"** tool
+(chips plus `esri_accumulated_stats.json` and an `.emd` file), confirmed
+via a live `UnboundLocalError` inside `arcgis.learn`'s own `prepare_data()`
+source. A plain PNG label also isn't usable as that tool's "Input Class
+Value Raster" as-is -- it needs to be flagged "thematic" with a raster
+attribute table, or the tool fails with **"Error 002090: Raster is not
+thematic"** (confirmed interactively in ArcGIS Pro).
+
+This cell automates the full chain, per image/label pair, accumulating
+into one combined `unified_data/segmentation_export/` folder:
+
+    Copy Raster (PNG -> 8-bit TIFF)
+    -> Build Raster Attribute Table
+    -> Set Raster Properties (Data Type = Thematic)
+    -> Export Training Data For Deep Learning (metadata_format=Classified_Tiles)
+
+Requires ArcGIS Pro's Python environment (arcpy + the Image Analyst
+extension). **`EXPORT_LIMIT` below defaults to 2** so you can confirm the
+output looks right before processing everything -- each image can produce
+multiple tiles (confirmed: one 256x256 test image produced 16 tiles at 128
+stride), so a full run can use meaningfully more disk space than the
+source images. Once a small run looks right, set `EXPORT_LIMIT = None` and
+re-run this cell to process the whole dataset, then re-run **Step 5's**
+cell to confirm the segmentation databunch now builds."""
+)
+
+code(
+    """\
+import tempfile
+
+try:
+    import arcpy
+    ARCPY_AVAILABLE = True
+except ImportError:
+    ARCPY_AVAILABLE = False
+    print("arcpy not found in this environment -- this cell only runs inside "
+          "ArcGIS Pro's Python environment (with the Image Analyst extension).")
+
+EXPORT_LIMIT = 2       # set to None to process every image/label pair
+EXPORT_TILE_SIZE = 256
+EXPORT_STRIDE = 128
+
+images_dir = SEG_DIR / "images"
+labels_dir = SEG_DIR / "labels"
+SEG_EXPORT_DIR = BASE / "unified_data" / "segmentation_export"
+
+def convert_label_to_thematic_tif(label_png, scratch_dir):
+    tif_path = scratch_dir / f"{label_png.stem}.tif"
+    arcpy.management.CopyRaster(str(label_png), str(tif_path), pixel_type="8_BIT_UNSIGNED")
+    arcpy.management.BuildRasterAttributeTable(str(tif_path), "Overwrite")
+    arcpy.management.SetRasterProperties(str(tif_path), data_type="THEMATIC")
+    return tif_path
+
+def export_one_pair(image_path, label_tif, out_folder, tile_size, stride):
+    arcpy.ia.ExportTrainingDataForDeepLearning(
+        in_raster=str(image_path),
+        out_folder=str(out_folder),
+        in_class_data=str(label_tif),
+        image_chip_format="TIFF",
+        tile_size_x=tile_size,
+        tile_size_y=tile_size,
+        stride_x=stride,
+        stride_y=stride,
+        metadata_format="Classified_Tiles",
+    )
+
+if not images_dir.exists() or not labels_dir.exists():
+    print(f"expected {images_dir} and {labels_dir} -- run Steps 1-3 first.")
+elif ARCPY_AVAILABLE:
+    SEG_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+    label_files = sorted(labels_dir.glob("*.png"))
+    if EXPORT_LIMIT:
+        label_files = label_files[:EXPORT_LIMIT]
+    print(f"processing {len(label_files)} image/label pairs -> {SEG_EXPORT_DIR}")
+
+    with tempfile.TemporaryDirectory(prefix="phase1_seg_export_") as scratch:
+        scratch_dir = Path(scratch)
+        written, skipped = 0, 0
+        for i, label_path in enumerate(label_files, start=1):
+            stem = label_path.stem
+            image_path = images_dir / f"{stem}.jpg"
+            if not image_path.exists():
+                image_path = images_dir / f"{stem}.png"
+            if not image_path.exists():
+                print(f"[{i}/{len(label_files)}] skip {stem}: no matching image found")
+                skipped += 1
+                continue
+            try:
+                label_tif = convert_label_to_thematic_tif(label_path, scratch_dir)
+                export_one_pair(image_path, label_tif, SEG_EXPORT_DIR, EXPORT_TILE_SIZE, EXPORT_STRIDE)
+                written += 1
+                print(f"[{i}/{len(label_files)}] exported {stem}")
+            except Exception as exc:
+                print(f"[{i}/{len(label_files)}] FAILED on {stem}: {exc}")
+                skipped += 1
+
+    print(f"\\ndone: {written} exported, {skipped} skipped/failed")
+    print(f"output -> {SEG_EXPORT_DIR}")
+    print("Re-run Step 5's cell now to confirm the segmentation databunch builds "
+          "from this export, or set EXPORT_LIMIT = None above and re-run this "
+          "cell to process the full dataset.")"""
+)
+
 nb["cells"] = cells
 nb["metadata"] = {
     "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},

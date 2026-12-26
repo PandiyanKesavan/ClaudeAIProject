@@ -41,7 +41,7 @@ phase1_dataset_prep/
 ├── 04_split_and_audit.py         # stratified train/val/test split + class balance CSV
 ├── 05_prepare_arcgis_data.py     # arcgis.learn prepare_data databunches (ArcGIS Pro only)
 ├── 06_export_segmentation_training_data.py  # real ArcGIS export for segmentation training (ArcGIS Pro only)
-├── Phase1_Dataset_Preparation.ipynb   # steps 1-5 as one notebook (see note on Step 6 below)
+├── Phase1_Dataset_Preparation.ipynb   # steps 1-6 as one notebook
 ├── run_phase1_notebook.py        # headless notebook runner (nbclient/nbconvert)
 ├── _build_notebook.py            # regenerates the .ipynb from source -- edit this, not the JSON
 ├── tools/generate_synthetic_data.py  # fake RDD2022 + Roboflow data for testing the pipeline
@@ -97,8 +97,11 @@ before running it over the whole dataset — each image can produce multiple
 tiles (confirmed: one 256×256 image produced 16 tiles at 128 stride), so a
 full run can use meaningfully more disk space than the source images did.
 
-This step is **not yet part of the notebook** (`Phase1_Dataset_Preparation.ipynb`
-only covers Steps 1-5) — run it as a standalone script for now.
+This step is also available as **Step 6** in `Phase1_Dataset_Preparation.ipynb`
+(after Step 5) — it defaults to `EXPORT_LIMIT = 2` so you can confirm the
+output before processing everything; set `EXPORT_LIMIT = None` and re-run
+the cell for the full dataset, then re-run **Step 5's** cell to confirm the
+segmentation databunch now builds.
 
 ## Running as a notebook
 
