@@ -3,6 +3,19 @@ Phase 1, Step 4 -- stratified train/val/test split (by dominant class per
 sample) for both the detection and segmentation unified datasets, plus a
 class-balance audit CSV.
 
+The split is stratified by each image/mask's single dominant class (the
+most frequent one in that file) -- a reasonable, standard stratification
+key. The audit CSV's instance_count column is NOT derived from that same
+per-image label, though: for "detection" rows it's the true total object
+count across every XML file (every <object>, not just each image's single
+most-frequent class), and for "segmentation" rows it's the true total
+pixel count across every mask. Counting only the per-image dominant class
+silently undercounts any class that's frequently outnumbered by a more
+common class within the same image -- confirmed live with Attain's
+block_crack/raveling, which often share an image with many more
+alligator_crack/pothole/patching objects: that undercounted them to
+8/33 instances when the real totals are 58/340.
+
 Usage:
     python 04_split_and_audit.py [--base BASE]
 """
@@ -64,12 +77,40 @@ def write_split(out_dir, name, stems):
         f.write("\n".join(stems))
 
 
-def audit_rows(dataset_part, labels):
-    counts = Counter(labels)
+def audit_rows(dataset_part, counts):
     return [
         {"dataset_part": dataset_part, "class": cls, "instance_count": counts.get(cls, 0)}
         for cls in UNIFIED_CLASSES
     ]
+
+
+def true_instance_counts_for_detection(xml_files):
+    """Every <object><name> across every file -- NOT one-per-image. A
+    per-image "dominant class" (used for stratifying the split, below)
+    silently undercounts any class that's frequently outnumbered by a
+    more common class within the same image -- confirmed live: Attain's
+    block_crack/raveling objects often share an image with many more
+    alligator_crack/pothole/patching objects, so counting only the
+    per-image "winner" reported 8/33 instances when the real totals
+    (confirmed from Attain's own data.yaml) are 58/340."""
+    counts = Counter()
+    for p in xml_files:
+        tree = ET.parse(p)
+        for obj in tree.getroot().findall("object"):
+            counts[obj.find("name").text] += 1
+    return counts
+
+
+def true_pixel_counts_for_mask(mask_files):
+    """Total pixel count per class across every mask -- the segmentation
+    analogue of true_instance_counts_for_detection above."""
+    counts = Counter()
+    for p in mask_files:
+        mask = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
+        values, px_counts = np.unique(mask, return_counts=True)
+        for v, c in zip(values, px_counts):
+            counts[UNIFIED_CLASSES[v]] += int(c)
+    return counts
 
 
 def main(base: Path):
@@ -85,7 +126,7 @@ def main(base: Path):
         write_split(det_dir, "train", train_s)
         write_split(det_dir, "val", val_s)
         write_split(det_dir, "test", test_s)
-        audit_rows_all += audit_rows("detection", labels)
+        audit_rows_all += audit_rows("detection", true_instance_counts_for_detection(xml_files))
         print(f"detection: {len(train_s)} train / {len(val_s)} val / {len(test_s)} test")
     else:
         print("detection: no XML labels found -- check Step 2 output")
@@ -98,7 +139,7 @@ def main(base: Path):
         write_split(seg_dir, "train", train_s)
         write_split(seg_dir, "val", val_s)
         write_split(seg_dir, "test", test_s)
-        audit_rows_all += audit_rows("segmentation", labels)
+        audit_rows_all += audit_rows("segmentation", true_pixel_counts_for_mask(mask_files))
         print(f"segmentation: {len(train_s)} train / {len(val_s)} val / {len(test_s)} test")
     else:
         print("segmentation: no masks found -- check Step 3 output")

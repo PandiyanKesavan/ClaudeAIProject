@@ -586,12 +586,33 @@ def write_split(out_dir, name, stems):
     with open(out_dir / f"{name}.txt", "w") as f:
         f.write("\\n".join(stems))
 
-def audit_rows(dataset_part, labels):
-    counts = Counter(labels)
+def audit_rows(dataset_part, counts):
     return [
         {"dataset_part": dataset_part, "class": cls, "instance_count": counts.get(cls, 0)}
         for cls in UNIFIED_CLASSES
     ]
+
+def true_instance_counts_for_detection(xml_files):
+    # Every <object><name> across every file -- NOT one-per-image. Counting
+    # only each image's single most-frequent class (used above to stratify
+    # the split -- a reasonable choice there) silently undercounts any
+    # class that's frequently outnumbered by a more common class within
+    # the same image -- confirmed live with Attain's block_crack/raveling.
+    counts = Counter()
+    for p in xml_files:
+        tree = ET.parse(p)
+        for obj in tree.getroot().findall("object"):
+            counts[obj.find("name").text] += 1
+    return counts
+
+def true_pixel_counts_for_mask(mask_files):
+    counts = Counter()
+    for p in mask_files:
+        mask = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
+        values, px_counts = np.unique(mask, return_counts=True)
+        for v, c in zip(values, px_counts):
+            counts[UNIFIED_CLASSES[v]] += int(c)
+    return counts
 
 DET_DIR = BASE / "unified_data/detection"
 SEG_DIR = BASE / "unified_data/segmentation"
@@ -605,7 +626,7 @@ if xml_files:
     write_split(DET_DIR, "train", train_s)
     write_split(DET_DIR, "val", val_s)
     write_split(DET_DIR, "test", test_s)
-    audit_rows_all += audit_rows("detection", labels)
+    audit_rows_all += audit_rows("detection", true_instance_counts_for_detection(xml_files))
     print(f"detection: {len(train_s)} train / {len(val_s)} val / {len(test_s)} test")
 else:
     print("detection: no XML labels found -- check Step 2 output")
@@ -618,7 +639,7 @@ if mask_files:
     write_split(SEG_DIR, "train", train_s)
     write_split(SEG_DIR, "val", val_s)
     write_split(SEG_DIR, "test", test_s)
-    audit_rows_all += audit_rows("segmentation", labels)
+    audit_rows_all += audit_rows("segmentation", true_pixel_counts_for_mask(mask_files))
     print(f"segmentation: {len(train_s)} train / {len(val_s)} val / {len(test_s)} test")
 else:
     print("segmentation: no masks found -- check Step 3 output")
