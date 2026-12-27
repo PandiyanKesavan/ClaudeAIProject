@@ -509,9 +509,16 @@ images_dir = SEG_DIR / "images"
 labels_dir = SEG_DIR / "labels"
 SEG_EXPORT_DIR = BASE / "unified_data" / "segmentation_export"
 
+NODATA_SENTINEL = "255"  # outside UNIFIED_CLASSES' actual 0-8 value range
+
 def convert_label_to_thematic_tif(label_png, scratch_dir):
+    # nodata_value set explicitly -- ArcGIS otherwise treats pixel value 0
+    # as a reserved "NoData" marker rather than a real class, confirmed
+    # live (class 0 showed as "NoData" even with class_mapping passed).
     tif_path = scratch_dir / f"{label_png.stem}.tif"
-    arcpy.management.CopyRaster(str(label_png), str(tif_path), pixel_type="8_BIT_UNSIGNED")
+    arcpy.management.CopyRaster(
+        str(label_png), str(tif_path), pixel_type="8_BIT_UNSIGNED", nodata_value=NODATA_SENTINEL
+    )
     arcpy.management.BuildRasterAttributeTable(str(tif_path), "Overwrite")
     arcpy.management.SetRasterProperties(str(tif_path), data_type="THEMATIC")
     return tif_path

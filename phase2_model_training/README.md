@@ -53,8 +53,22 @@ reports segmentation classes by the raw pixel/RAT value Step 6's export
 assigned (e.g. `['NoData', '1']`) instead of our taxonomy names — confirmed
 live. `training_config.py`'s `SEGMENTATION_CLASS_MAPPING` (`{0:
 "background", 1: "longitudinal_crack", ...}`) is now passed to every
-segmentation `prepare_data()` call to fix that. Separately: with the
-current data sources, segmentation training data only ever contains 2 of
+segmentation `prepare_data()` call to fix that.
+
+**Fourth finding, also fixed**: even with `class_mapping` passed, class 0
+still showed as `'NoData'` instead of `'background'` — confirmed live
+(`['NoData', 'longitudinal_crack']`). ArcGIS treats pixel value 0 as a
+reserved "NoData" marker on single-band rasters by default, so those
+pixels never reach `class_mapping` at all. Phase 1's
+`06_export_segmentation_training_data.py` now passes an explicit
+`nodata_value="255"` (outside the real 0-8 class range) to `CopyRaster`,
+so pixel value 0 is treated as a genuine class. **This requires a clean
+re-export** — delete any existing `unified_data/segmentation_export/`
+before re-running Step 6, since rasters exported before this fix still
+have the old (incorrect) NoData assignment baked in.
+
+Separately: with the current data sources, segmentation training data
+only ever contains 2 of
 the 9 unified classes (`background` and `longitudinal_crack`) — the
 Roboflow Crack Segmentation Dataset only labels generic cracks; the other
 7 classes (`alligator_crack`, `pothole`, etc.) only exist in RDD2022's

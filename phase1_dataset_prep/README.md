@@ -97,6 +97,16 @@ before running it over the whole dataset — each image can produce multiple
 tiles (confirmed: one 256×256 image produced 16 tiles at 128 stride), so a
 full run can use meaningfully more disk space than the source images did.
 
+The label raster's `nodata_value` is explicitly set to `255` (outside the
+unified taxonomy's real 0-8 value range) during the PNG→TIFF conversion —
+without this, ArcGIS treats pixel value 0 as a reserved "NoData" marker on
+single-band rasters by default, which showed up live as segmentation class
+0 reporting as `'NoData'` instead of `'background'` even with Phase 2's
+`class_mapping` passed. **If you exported before this fix, delete
+`unified_data/segmentation_export/` and re-run Step 6** — rasters exported
+before it have the old (incorrect) NoData assignment baked in and won't
+self-correct by re-running anything downstream.
+
 This step is also available as **Step 6** in `Phase1_Dataset_Preparation.ipynb`
 (after Step 5) — it defaults to `EXPORT_LIMIT = 2` so you can confirm the
 output before processing everything; set `EXPORT_LIMIT = None` and re-run
