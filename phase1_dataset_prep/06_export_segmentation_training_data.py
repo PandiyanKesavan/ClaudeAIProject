@@ -50,6 +50,12 @@ try:
     import arcpy
 
     ARCPY_AVAILABLE = True
+    # Without this, ArcGIS Pro adds every scratch raster this script creates
+    # (one per image/label pair -- thousands on a full run) to the active
+    # map as a layer, which becomes a "broken" entry the moment the file is
+    # deleted below. Purely a Contents-pane/project-file bloat issue, not a
+    # correctness one, but worth avoiding on a run this size.
+    arcpy.env.addOutputsToMap = False
 except ImportError:
     ARCPY_AVAILABLE = False
 
