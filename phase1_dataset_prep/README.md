@@ -14,9 +14,17 @@ single unified distress taxonomy and two training-ready formats:
 - **RDD2022** (PASCAL VOC bounding boxes) → object detection training set
 - **Roboflow "Crack Segmentation Dataset"** (YOLO polygon segmentation) →
   semantic segmentation training set (PNG masks)
+- **PaveTrack_OD** (YOLO bounding boxes, US + China regional splits) →
+  object detection training set, added specifically to fix severe class
+  imbalance (originally 51 `pothole` / 0 `patching` / 0 `block_crack`
+  instances from RDD2022 alone)
+- **Attain** (PASCAL VOC-style XML, `WS_V2.0` variant) → object detection
+  training set, added for the same reason (fills `block_crack`, `raveling`,
+  and adds substantially to `alligator_crack`/`pothole`/`patching`)
 
-Both get mapped onto the same `UNIFIED_CLASSES` list in `taxonomy_config.py`,
-split into stratified train/val/test sets, and audited for class balance.
+All four get mapped onto the same `UNIFIED_CLASSES` list in
+`taxonomy_config.py`, split into stratified train/val/test sets, and
+audited for class balance.
 
 ## Unified taxonomy
 
@@ -25,10 +33,44 @@ background, longitudinal_crack, transverse_crack, alligator_crack,
 block_crack, pothole, raveling, rutting, patching
 ```
 
-Per-dataset label mappings (`RDD_LABEL_MAP`, `ROBOFLOW_SEG_LABEL_MAP`) live
-in `taxonomy_config.py`. A dataset label mapped to `None` is dropped during
-conversion (e.g. RDD2022's `D43`/`D44`, which are line/crosswalk-blur
-codes, not pavement distress).
+Per-dataset label mappings (`RDD_LABEL_MAP`, `ROBOFLOW_SEG_LABEL_MAP`,
+`PAVETRACK_LABEL_MAP`, `ATTAIN_WS_V2_LABEL_MAP`) live in `taxonomy_config.py`.
+A dataset label mapped to `None` is dropped during conversion (e.g. RDD2022's
+`D43`/`D44`, which are line/crosswalk-blur codes, not pavement distress).
+
+## PaveTrack_OD and Attain: why, and what gets dropped
+
+RDD2022 + Roboflow alone left several classes with 0 or near-0 training
+instances (`block_crack`: 0, `raveling`: 0, `patching`: 0, `pothole`: 51),
+which showed up directly as near-zero average precision for those classes
+after real training. These two sources were added specifically to fix that:
+
+- **PaveTrack_OD** — 51,012 images (50,000 China + 1,012 US), YOLO bounding
+  boxes. The US and China regional splits use *different* YOLO class-index
+  orderings (there's no single `data.yaml` shipped with the dataset) --
+  confirmed via the dataset's GitHub mirror's `METADATA.json` and
+  cross-checked against real label files before writing the converter.
+  Generic `"crack"` (no longitudinal/transverse orientation given) is
+  dropped — those two classes are already well represented from RDD2022,
+  so adding thousands more unoriented instances would worsen imbalance,
+  not fix it. `manhole`/`street waste`/`speed bump`/`puddle` aren't
+  pavement distress and are also dropped.
+- **Attain** — only the `WS_V2.0` variant is used (PASCAL VOC-style XML,
+  17 distress+severity classes, e.g. `"Alligator crack - High"`). Attain
+  also ships `OS_V1.0` (polygon segmentation, 2 classes) and `WS_V1.0`
+  (YOLO bbox, 16 classes, with inconsistent class-name casing observed
+  between files) — both deliberately out of scope for now. `"Linear
+  crack"` is dropped for the same reason as PaveTrack's generic `"crack"`.
+  `"Weathering"` is also dropped (kept separate from `raveling` rather than
+  merged, even though some pavement manuals group them) — a deliberate
+  choice, not an oversight. `"Faded marking"` and `"Lane shoulder
+  drop-off"` aren't in `UNIFIED_CLASSES` at all and are dropped.
+
+**Licensing**: PaveTrack_OD is CC0 1.0 (public domain, no restrictions) —
+confirmed against both its Science Data Bank record and the Stanford
+DataWorks catalog listing. Attain is **CC BY 4.0 — attribution is
+required** if you share or redistribute this dataset or derivatives. See
+`DATASET_LICENSES` in `taxonomy_config.py`.
 
 ## Layout
 
@@ -37,6 +79,8 @@ phase1_dataset_prep/
 ├── taxonomy_config.py            # unified taxonomy + label maps (single source of truth)
 ├── 01_setup_directories.py       # create raw_data/, unified_data/, logs/
 ├── 02_convert_rdd2022.py         # PASCAL VOC -> unified taxonomy (detection)
+├── 02b_convert_pavetrack.py      # YOLO bboxes (PaveTrack_OD, US+China) -> unified taxonomy (detection)
+├── 02c_convert_attain.py         # PASCAL VOC-style XML (Attain WS_V2.0) -> unified taxonomy (detection)
 ├── 03_convert_roboflow_seg.py    # YOLO polygons -> unified taxonomy PNG masks (segmentation)
 ├── 04_split_and_audit.py         # stratified train/val/test split + class balance CSV
 ├── 05_prepare_arcgis_data.py     # arcgis.learn prepare_data databunches (ArcGIS Pro only)
@@ -56,7 +100,11 @@ pip install -r requirements.txt
 python 01_setup_directories.py
 # extract RDD2022 into raw_data/rdd2022/ (JPEGImages/ + Annotations/)
 # extract the Roboflow export into raw_data/roboflow_crack_seg/ (data.yaml + train/valid/test)
+# extract PaveTrack_OD into raw_data/PaveTrack_OD/ (US/, China/ region folders)
+# extract Attain into raw_data/Attain/ (Attain_SMP_WS_V2.0/ etc. subfolders)
 python 02_convert_rdd2022.py
+python 02b_convert_pavetrack.py --limit 50    # test first -- full dataset is ~51,000 images
+python 02c_convert_attain.py
 python 03_convert_roboflow_seg.py
 python 04_split_and_audit.py
 python 06_export_segmentation_training_data.py --limit 2   # ArcGIS Pro only -- see below, test with --limit first
