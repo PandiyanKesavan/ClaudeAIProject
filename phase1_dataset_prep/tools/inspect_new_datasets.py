@@ -1,13 +1,13 @@
 """
-One-off inspector for new dataset sources (PaveTrack_OD, Attain) -- surveys
-folder structure, file counts, image extensions, and samples label/doc
-files, so the real Phase 1 conversion scripts can be written from confirmed
-facts instead of guesses.
+One-off inspector for new dataset sources (PaveTrack_OD, Attain,
+RoadRuttingDatasetSekilab) -- surveys folder structure, file counts, image
+extensions, and samples label/doc files, so the real Phase 1 conversion
+scripts can be written from confirmed facts instead of guesses.
 
 No dependencies beyond the Python standard library.
 
-Usage:
-    python inspect_new_datasets.py --pavetrack "C:/path/to/PaveTrack_OD" --attain "C:/path/to/Attain"
+Usage (any subset of the three paths -- all are optional):
+    python inspect_new_datasets.py --pavetrack "C:/path/to/PaveTrack_OD" --attain "C:/path/to/Attain" --rutting "C:/path/to/RoadRuttingDatasetSekilab"
 
 Paste the full printed output back.
 """
@@ -156,14 +156,94 @@ def inspect_attain(base: Path):
                 print(f"    {sample_text(p)}\n")
 
 
+def inspect_mask_png(path: Path, max_values=20):
+    """If PIL/numpy are available, report the unique pixel values in a PNG
+    (a real segmentation mask has few unique values -- one per class -- a
+    regular RGB photo has thousands). Skips silently if PIL isn't
+    installed; that's fine, this is just a bonus check."""
+    try:
+        from PIL import Image
+        import numpy as np
+    except ImportError:
+        print("    [PIL/numpy not installed -- skipping pixel value check; pip install pillow numpy]")
+        return
+    try:
+        arr = np.array(Image.open(path))
+    except Exception as exc:
+        print(f"    [could not open as image: {exc}]")
+        return
+    print(f"    shape: {arr.shape}, dtype: {arr.dtype}")
+    if arr.ndim == 2:
+        values, counts = np.unique(arr, return_counts=True)
+        print(f"    unique pixel values ({len(values)} total, showing up to {max_values}):")
+        for v, c in list(zip(values, counts))[:max_values]:
+            print(f"      {v}: {c} px")
+    else:
+        print(f"    [not single-channel -- {arr.shape[-1]} channels, likely an RGB photo not a mask]")
+
+
+def inspect_rutting(base: Path):
+    header(f"ROAD RUTTING (Sekilab): {base}")
+    if not base.exists():
+        print(f"  [NOT FOUND] {base}")
+        return
+
+    print("\n-- folder structure (up to depth 5) --")
+    tree(base, max_depth=5)
+
+    print("\n-- file extension counts (all files under this folder) --")
+    for ext, count in ext_counts(base).most_common(20):
+        print(f"  {ext or '(no extension)'}: {count}")
+
+    print("\n-- documentation / class-mapping files found --")
+    docs = find_doc_files(base)
+    print("  (none found)" if not docs else "")
+    for d in docs:
+        print(f"  {d.relative_to(base)}")
+
+    print("\n-- sample content of annotation-like files (one per extension type) --")
+    seen_ext = set()
+    for p in sorted(base.rglob("*")):
+        if p.is_file() and p.suffix.lower() in ANNOTATION_LIKE_EXTENSIONS:
+            if p.suffix.lower() in seen_ext:
+                continue
+            seen_ext.add(p.suffix.lower())
+            print(f"  sample {p.suffix.lower()} file: {p.relative_to(base)}")
+            print(f"  {sample_text(p)}\n")
+
+    print("-- candidate mask PNGs (folders with 'mask'/'label'/'seg'/'gt' in the name) --")
+    mask_dirs = sorted(
+        {p for p in base.rglob("*") if p.is_dir() and any(h in p.name.lower() for h in ("mask", "label", "seg", "gt"))}
+    )
+    if not mask_dirs:
+        print("  [none found by name -- every PNG folder will be checked below instead]")
+        mask_dirs = sorted({p.parent for p in base.rglob("*.png")})
+    for d in mask_dirs[:5]:
+        pngs = sorted(d.glob("*.png"))
+        if not pngs:
+            continue
+        print(f"\n  folder: {d.relative_to(base)}  ({len(pngs)} PNGs)")
+        print(f"  checking first file: {pngs[0].name}")
+        inspect_mask_png(pngs[0])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--pavetrack", type=Path, required=True, help="Path to the extracted PaveTrack_OD folder.")
-    parser.add_argument("--attain", type=Path, required=True, help="Path to the extracted Attain folder.")
+    parser.add_argument("--pavetrack", type=Path, default=None, help="Path to the extracted PaveTrack_OD folder.")
+    parser.add_argument("--attain", type=Path, default=None, help="Path to the extracted Attain folder.")
+    parser.add_argument("--rutting", type=Path, default=None, help="Path to the extracted RoadRuttingDatasetSekilab folder.")
     args = parser.parse_args()
 
-    inspect_pavetrack(args.pavetrack)
-    inspect_attain(args.attain)
+    if not any([args.pavetrack, args.attain, args.rutting]):
+        print("Pass at least one of --pavetrack / --attain / --rutting")
+        return
+
+    if args.pavetrack:
+        inspect_pavetrack(args.pavetrack)
+    if args.attain:
+        inspect_attain(args.attain)
+    if args.rutting:
+        inspect_rutting(args.rutting)
 
     header("DONE -- paste everything above back to Claude")
 
