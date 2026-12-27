@@ -21,8 +21,12 @@ single unified distress taxonomy and two training-ready formats:
 - **Attain** (PASCAL VOC-style XML, `WS_V2.0` variant) → object detection
   training set, added for the same reason (fills `block_crack`, `raveling`,
   and adds substantially to `alligator_crack`/`pothole`/`patching`)
+- **RoadRuttingDatasetSekilab** (pixel-level `.npy` masks) → semantic
+  segmentation training set, added to fix `rutting`'s segmentation
+  coverage (0 instances — RDD2022/Roboflow only ever covered
+  `longitudinal_crack` at the pixel level)
 
-All four get mapped onto the same `UNIFIED_CLASSES` list in
+All five get mapped onto the same `UNIFIED_CLASSES` list in
 `taxonomy_config.py`, split into stratified train/val/test sets, and
 audited for class balance.
 
@@ -68,9 +72,45 @@ after real training. These two sources were added specifically to fix that:
 
 **Licensing**: PaveTrack_OD is CC0 1.0 (public domain, no restrictions) —
 confirmed against both its Science Data Bank record and the Stanford
-DataWorks catalog listing. Attain is **CC BY 4.0 — attribution is
-required** if you share or redistribute this dataset or derivatives. See
-`DATASET_LICENSES` in `taxonomy_config.py`.
+DataWorks catalog listing. Attain and RoadRuttingDatasetSekilab are both
+**CC BY 4.0 — attribution is required** if you share or redistribute
+either dataset or derivatives. See `DATASET_LICENSES` in
+`taxonomy_config.py`.
+
+## RoadRuttingDatasetSekilab: why, and the dead ends that preceded it
+
+Segmentation (Step 3) only ever had one source (Roboflow), covering only
+`longitudinal_crack` as a binary crack/not-crack mask — none of the other
+7 classes had any pixel-level ground truth at all. Two more promising
+multi-class candidates were investigated and ruled out before landing on
+this one:
+
+- **Pavementscapes** (crack + pothole + rut in one dataset) — its only
+  download link (Google Drive, linked from its GitHub repo) has been
+  **dead since April 2025**. Multiple people asked the maintainer for a
+  replacement in an open GitHub issue over more than a year; no response,
+  no alternate link ever posted.
+- **PaveSeg-Dataset** (7 classes incl. crack/pothole) — only a 100-image
+  preview is public; the README for the full dataset says *"we will
+  provide the application process... as soon as possible"*, meaning the
+  application process to request it doesn't exist yet. It also has a
+  license conflict worth noting if this ever changes: an Apache-2.0 badge
+  on the repo vs. a README statement that the full dataset is
+  "non-commercial use" only.
+
+**RoadRuttingDatasetSekilab** (University of Tokyo / Sekilab, DOI
+`10.17632/v8mbnvx8pv.1`) is `rutting`-only (no other classes), but it's
+real, downloadable, and confirmed CC BY 4.0 directly from the dataset's
+own Mendeley Data page license popup — not to be confused with the
+**separate** CC BY-SA 4.0 license on its associated paper (data and paper
+licenses differ here). 949 images, no train/val/test split in the source
+(same as Attain — one flat pool; `04_split_and_audit.py` splits it).
+
+The dataset ships 3 different label formats; only one is directly usable:
+- `labels/object_detection_yolo_format/*.txt` — bounding boxes (not used, no detection need here).
+- `labels/semantic_segmentation_coco_json/labels_coco.json` — polygon-based COCO segmentation (usable, but would need rasterizing — skipped since the `.npy` masks below are already rasterized).
+- `labels/semantic_segmentation_brush_labels/labels_masks_npy/*.npy` — **the one actually used**: clean binary arrays confirmed via direct inspection (`0`=background, `1`=rutting).
+- `labels/semantic_segmentation_brush_labels/labels_masks_png/*.png` — looks like a mask by folder name, but confirmed via direct inspection to be a 3-channel RGB preview render, **not** a usable class-index mask. Don't use this one.
 
 ## Layout
 
@@ -82,10 +122,11 @@ phase1_dataset_prep/
 ├── 02b_convert_pavetrack.py      # YOLO bboxes (PaveTrack_OD, US+China) -> unified taxonomy (detection)
 ├── 02c_convert_attain.py         # PASCAL VOC-style XML (Attain WS_V2.0) -> unified taxonomy (detection)
 ├── 03_convert_roboflow_seg.py    # YOLO polygons -> unified taxonomy PNG masks (segmentation)
+├── 03b_convert_rutting.py        # RoadRuttingDatasetSekilab .npy masks -> unified taxonomy (segmentation)
 ├── 04_split_and_audit.py         # stratified train/val/test split + class balance CSV
 ├── 05_prepare_arcgis_data.py     # arcgis.learn prepare_data databunches (ArcGIS Pro only)
 ├── 06_export_segmentation_training_data.py  # real ArcGIS export for segmentation training (ArcGIS Pro only)
-├── Phase1_Dataset_Preparation.ipynb   # steps 1, 2, 2b, 2c, 3-6 as one notebook
+├── Phase1_Dataset_Preparation.ipynb   # steps 1, 2, 2b, 2c, 3, 3b, 4-6 as one notebook
 ├── run_phase1_notebook.py        # headless notebook runner (nbclient/nbconvert)
 ├── _build_notebook.py            # regenerates the .ipynb from source -- edit this, not the JSON
 ├── tools/generate_synthetic_data.py  # fake RDD2022 + Roboflow data for testing the pipeline
@@ -102,10 +143,12 @@ python 01_setup_directories.py
 # extract the Roboflow export into raw_data/roboflow_crack_seg/ (data.yaml + train/valid/test)
 # extract PaveTrack_OD into raw_data/PaveTrack_OD/ (US/, China/ region folders)
 # extract Attain into raw_data/Attain/ (Attain_SMP_WS_V2.0/ etc. subfolders)
+# extract RoadRuttingDatasetSekilab into raw_data/RoadRuttingDatasetSekilab/
 python 02_convert_rdd2022.py
 python 02b_convert_pavetrack.py --limit 50    # test first -- full dataset is ~51,000 images
 python 02c_convert_attain.py
 python 03_convert_roboflow_seg.py
+python 03b_convert_rutting.py
 python 04_split_and_audit.py
 python 06_export_segmentation_training_data.py --limit 2   # ArcGIS Pro only -- see below, test with --limit first
 # once the full export (no --limit) looks good:

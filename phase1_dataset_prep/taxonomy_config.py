@@ -13,6 +13,7 @@ DATASET_LICENSES = {
     "roboflow_crack_seg": "Check the specific license tag on the Roboflow Universe dataset page before use (varies by uploader; commonly CC BY 4.0)",
     "pavetrack_od": "CC0 1.0 Universal (Public Domain Dedication) -- confirmed against both the Science Data Bank record and the Stanford DataWorks catalog listing. DOI: 10.57760/sciencedb.20383. Not legally required, but cite the DOI as good practice.",
     "attain": "CC BY 4.0 -- Attain Lab. Attribution IS required: credit the dataset and link to the license when sharing/redistributing. Using WS_V2.0 variant only. https://attain.aut.ac.ir/Datasets",
+    "rutting_sekilab": "CC BY 4.0 -- confirmed via the dataset's own Mendeley Data page license popup (not the associated paper, which is separately CC BY-SA 4.0 -- the data and paper licenses differ). Attribution required. DOI: 10.17632/v8mbnvx8pv.1",
 }
 
 UNIFIED_CLASSES = [

@@ -545,6 +545,75 @@ for k, v in seg_stats.items():
     print(f"{k:16s}: {v}")"""
 )
 
+md(
+    """\
+## Step 3b -- convert RoadRuttingDatasetSekilab's pixel masks to the unified taxonomy
+
+The only segmentation-ready source found for `rutting` -- Step 3's
+Roboflow source only ever covered `longitudinal_crack` at the pixel
+level. Confirmed via direct inspection of the real downloaded data:
+`labels/semantic_segmentation_brush_labels/labels_masks_npy/*.npy` are
+clean binary arrays (0 = background, 1 = rutting) -- the sibling
+`labels_masks_png/` folder is a 3-channel RGB preview render, NOT a
+usable class-index mask, despite the name. Images are a mix of `.jpg`
+and `.png` extensions -- confirmed real data has both."""
+)
+
+code(
+    """\
+RUTTING_SRC = BASE / "raw_data" / "RoadRuttingDatasetSekilab"
+RUTTING_IMAGES = RUTTING_SRC / "images"
+RUTTING_NPY_DIR = RUTTING_SRC / "labels" / "semantic_segmentation_brush_labels" / "labels_masks_npy"
+RUTTING_INDEX = CLASS_TO_INDEX["rutting"]
+RUTTING_IMAGE_EXTENSIONS = (".jpg", ".png")
+
+def find_rutting_image(stem):
+    for ext in RUTTING_IMAGE_EXTENSIONS:
+        candidate = RUTTING_IMAGES / f"{stem}{ext}"
+        if candidate.exists():
+            return candidate
+    return None
+
+def npy_to_unified_mask(npy_path):
+    arr = np.load(npy_path)
+    values = set(np.unique(arr).tolist())
+    if not values <= {0, 1}:
+        return None, values
+    mask = np.where(arr == 1, RUTTING_INDEX, 0).astype(np.uint8)
+    return mask, values
+
+rutting_stats = {"seen": 0, "missing_image": 0, "unexpected_values": 0, "dropped_empty": 0, "written": 0}
+
+if not RUTTING_IMAGES.exists() or not RUTTING_NPY_DIR.exists():
+    print(f"expected {RUTTING_IMAGES} and {RUTTING_NPY_DIR} -- extract RoadRuttingDatasetSekilab there first (skipping Step 3b).")
+else:
+    npy_files = sorted(RUTTING_NPY_DIR.glob("*.npy"))
+    print(f"rutting (Sekilab): found {len(npy_files)} mask files")
+    for npy_path in npy_files:
+        rutting_stats["seen"] += 1
+        stem = npy_path.stem
+        src_img = find_rutting_image(stem)
+        if src_img is None:
+            rutting_stats["missing_image"] += 1
+            continue
+        mask, values = npy_to_unified_mask(npy_path)
+        if mask is None:
+            rutting_stats["unexpected_values"] += 1
+            print(f"  skip {stem}: unexpected mask values {sorted(values)} (expected only 0/1)")
+            continue
+        if not np.any(mask):
+            rutting_stats["dropped_empty"] += 1
+            continue
+        out_name = f"rutting_sekilab__{stem}"
+        shutil.copyfile(src_img, OUT_IMAGES_SEG / f"{out_name}{src_img.suffix}")
+        cv2.imwrite(str(OUT_MASKS_SEG / f"{out_name}.png"), mask)
+        rutting_stats["written"] += 1
+
+print("\\n--- RoadRuttingDatasetSekilab conversion summary ---")
+for k, v in rutting_stats.items():
+    print(f"{k:16s}: {v}")"""
+)
+
 md("## Step 4 -- stratified train/val/test split + class balance audit")
 
 code(
