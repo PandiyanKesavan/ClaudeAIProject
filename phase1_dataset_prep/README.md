@@ -85,7 +85,7 @@ phase1_dataset_prep/
 ├── 04_split_and_audit.py         # stratified train/val/test split + class balance CSV
 ├── 05_prepare_arcgis_data.py     # arcgis.learn prepare_data databunches (ArcGIS Pro only)
 ├── 06_export_segmentation_training_data.py  # real ArcGIS export for segmentation training (ArcGIS Pro only)
-├── Phase1_Dataset_Preparation.ipynb   # steps 1-6 as one notebook
+├── Phase1_Dataset_Preparation.ipynb   # steps 1, 2, 2b, 2c, 3-6 as one notebook
 ├── run_phase1_notebook.py        # headless notebook runner (nbclient/nbconvert)
 ├── _build_notebook.py            # regenerates the .ipynb from source -- edit this, not the JSON
 ├── tools/generate_synthetic_data.py  # fake RDD2022 + Roboflow data for testing the pipeline

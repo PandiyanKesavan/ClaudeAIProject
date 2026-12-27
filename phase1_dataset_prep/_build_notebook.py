@@ -83,6 +83,8 @@ Unified distress taxonomy and per-dataset label mappings.
 DATASET_LICENSES = {
     "rdd2022": "CC BY-SA 4.0 -- Arya et al., attribution required if redistributing the dataset/derivatives",
     "roboflow_crack_seg": "Check the specific license tag on the Roboflow Universe dataset page before use (varies by uploader; commonly CC BY 4.0)",
+    "pavetrack_od": "CC0 1.0 Universal (Public Domain Dedication). DOI: 10.57760/sciencedb.20383.",
+    "attain": "CC BY 4.0 -- Attain Lab. Attribution IS required. https://attain.aut.ac.ir/Datasets",
 }
 
 UNIFIED_CLASSES = [
@@ -115,6 +117,44 @@ ROBOFLOW_SEG_LABEL_MAP = {
     "Crack": "longitudinal_crack",
 }
 
+# PaveTrack's US/China regions use different YOLO class-index orderings --
+# 02b resolves index -> native name itself, then looks it up here.
+PAVETRACK_LABEL_MAP = {
+    "crack": None,
+    "pothole": "pothole",
+    "patched crack": "patching",
+    "patched pothole": "patching",
+    "clay-patched crack": "patching",
+    "alligator crack": "alligator_crack",
+    "patched alligator crack": "patching",
+    "manhole": None,
+    "street waste": None,
+    "speed bump": None,
+    "puddle": None,
+}
+
+# Attain WS_V2.0 (17 distress+severity classes). "Linear crack" and
+# "Weathering" dropped by deliberate decision -- see Phase 1's README.
+ATTAIN_WS_V2_LABEL_MAP = {
+    "alligator crack - high": "alligator_crack",
+    "alligator crack - low": "alligator_crack",
+    "block crack - high": "block_crack",
+    "block crack - low": "block_crack",
+    "faded marking - high": None,
+    "faded marking - low": None,
+    "lane shoulder drop-off - high": None,
+    "linear crack - high": None,
+    "linear crack - low": None,
+    "patch and utility cut- high": "patching",
+    "patch and utility cut- low": "patching",
+    "pothole - high": "pothole",
+    "pothole - low": "pothole",
+    "raveling - high": "raveling",
+    "raveling - low": "raveling",
+    "weathering - high": None,
+    "weathering - low": None,
+}
+
 def unified_index(dataset_label: str, mapping: dict):
     unified_name = mapping.get(dataset_label)
     if unified_name is None:
@@ -126,7 +166,8 @@ code(
     """\
 from taxonomy_config import (
     UNIFIED_CLASSES, CLASS_TO_INDEX, DATASET_LICENSES,
-    RDD_LABEL_MAP, ROBOFLOW_SEG_LABEL_MAP, unified_index,
+    RDD_LABEL_MAP, ROBOFLOW_SEG_LABEL_MAP,
+    PAVETRACK_LABEL_MAP, ATTAIN_WS_V2_LABEL_MAP, unified_index,
 )
 
 print("Unified classes:", UNIFIED_CLASSES)"""
@@ -214,6 +255,203 @@ for dataset_name, label_map in BBOX_SOURCES:
 
 print("\\n--- Detection conversion summary ---")
 for k, v in bbox_stats.items():
+    print(f"{k:16s}: {v}")"""
+)
+
+md(
+    """\
+## Step 2b -- convert PaveTrack_OD (YOLO bounding boxes) to the unified taxonomy
+
+PaveTrack's US and China regional splits use *different* YOLO class-index
+orderings (no single data.yaml ships with the dataset) -- confirmed via
+the dataset's GitHub mirror's METADATA.json and cross-checked against real
+label files. `PAVETRACK_LIMIT` below defaults to 50 so you can test before
+running the full dataset (~51,000 images across both regions) -- set it
+to `None` for the full run."""
+)
+
+code(
+    """\
+from PIL import Image
+from xml.dom import minidom
+
+PAVETRACK_REGION_CLASS_NAMES = {
+    "us": ["crack", "pothole", "patched crack", "patched pothole", "clay-patched crack", "manhole"],
+    "china": [
+        "crack", "patched crack", "pothole", "patched pothole", "alligator crack",
+        "patched alligator crack", "manhole", "street waste", "speed bump", "puddle",
+    ],
+}
+PAVETRACK_IMAGE_EXT = {"us": ".png", "china": ".jpg"}
+PAVETRACK_LIMIT = 50  # set to None to process every image
+
+def parse_pavetrack_label(label_path, class_names):
+    with open(label_path) as f:
+        lines = [l.strip() for l in f if l.strip()]
+    for line in lines:
+        parts = line.split()
+        class_id = int(parts[0])
+        xc, yc, w, h = (float(v) for v in parts[1:5])
+        if class_id >= len(class_names):
+            continue
+        native_name = class_names[class_id].strip().lower()
+        result = unified_index(native_name, PAVETRACK_LABEL_MAP)
+        if result is None:
+            continue
+        unified_name, _ = result
+        yield unified_name, xc, yc, w, h
+
+def write_voc_xml_from_boxes(xml_path, filename, width, height, boxes):
+    annotation = ET.Element("annotation")
+    ET.SubElement(annotation, "filename").text = filename
+    size = ET.SubElement(annotation, "size")
+    ET.SubElement(size, "width").text = str(width)
+    ET.SubElement(size, "height").text = str(height)
+    ET.SubElement(size, "depth").text = "3"
+    for unified_name, xmin, ymin, xmax, ymax in boxes:
+        obj = ET.SubElement(annotation, "object")
+        ET.SubElement(obj, "name").text = unified_name
+        bnd = ET.SubElement(obj, "bndbox")
+        ET.SubElement(bnd, "xmin").text = str(xmin)
+        ET.SubElement(bnd, "ymin").text = str(ymin)
+        ET.SubElement(bnd, "xmax").text = str(xmax)
+        ET.SubElement(bnd, "ymax").text = str(ymax)
+    xml_str = minidom.parseString(ET.tostring(annotation)).toprettyxml(indent="  ")
+    xml_path.write_text(xml_str)
+
+pavetrack_dir = BASE / "raw_data" / "PaveTrack_OD"
+pt_stats = {"seen": 0, "dropped_empty": 0, "missing_image": 0, "unreadable_image": 0, "degenerate_box": 0, "written": 0}
+
+if not pavetrack_dir.exists():
+    print(f"'{pavetrack_dir}' not found -- extract PaveTrack_OD there first (skipping Step 2b).")
+else:
+    for region in ["us", "china"]:
+        if PAVETRACK_LIMIT and pt_stats["written"] >= PAVETRACK_LIMIT:
+            break
+        region_dir_candidates = [p for p in pavetrack_dir.glob("*") if p.is_dir() and p.name.lower() == region]
+        if not region_dir_candidates:
+            print(f"skip {region}: no '{region}' folder found under {pavetrack_dir}")
+            continue
+        region_dir = region_dir_candidates[0]
+        class_names = PAVETRACK_REGION_CLASS_NAMES[region]
+        image_ext = PAVETRACK_IMAGE_EXT[region]
+
+        for split in ["train", "val", "test"]:
+            if PAVETRACK_LIMIT and pt_stats["written"] >= PAVETRACK_LIMIT:
+                break
+            labels_dir = region_dir / "labels" / split
+            images_dir = region_dir / "images" / split
+            if not labels_dir.exists():
+                continue
+            label_files = sorted(labels_dir.glob("*.txt"))
+            print(f"{region}/{split}: found {len(label_files)} label files")
+            for label_path in label_files:
+                if PAVETRACK_LIMIT and pt_stats["written"] >= PAVETRACK_LIMIT:
+                    break
+                pt_stats["seen"] += 1
+                stem = label_path.stem
+                image_path = images_dir / f"{stem}{image_ext}"
+                if not image_path.exists():
+                    pt_stats["missing_image"] += 1
+                    continue
+                boxes_norm = list(parse_pavetrack_label(label_path, class_names))
+                if not boxes_norm:
+                    pt_stats["dropped_empty"] += 1
+                    continue
+                try:
+                    with Image.open(image_path) as img:
+                        width, height = img.size
+                except Exception:
+                    pt_stats["unreadable_image"] += 1
+                    continue
+                boxes_px = []
+                for unified_name, xc, yc, w, h in boxes_norm:
+                    xmin = max(0, round((xc - w / 2) * width))
+                    ymin = max(0, round((yc - h / 2) * height))
+                    xmax = min(width, round((xc + w / 2) * width))
+                    ymax = min(height, round((yc + h / 2) * height))
+                    if xmax <= xmin or ymax <= ymin:
+                        pt_stats["degenerate_box"] += 1
+                        continue
+                    boxes_px.append((unified_name, xmin, ymin, xmax, ymax))
+                if not boxes_px:
+                    pt_stats["dropped_empty"] += 1
+                    continue
+                out_name = f"pavetrack_od_{region}__{split}__{stem}"
+                shutil.copyfile(image_path, OUT_IMAGES_DET / f"{out_name}{image_ext}")
+                write_voc_xml_from_boxes(OUT_LABELS_DET / f"{out_name}.xml", f"{out_name}{image_ext}", width, height, boxes_px)
+                pt_stats["written"] += 1
+
+print("\\n--- PaveTrack_OD conversion summary ---")
+for k, v in pt_stats.items():
+    print(f"{k:16s}: {v}")"""
+)
+
+md(
+    """\
+## Step 2c -- convert Attain (WS_V2.0 variant: PASCAL VOC-style XML) to the unified taxonomy
+
+Only the `WS_V2.0` variant (17 distress+severity classes, e.g. "Alligator
+crack - High") is converted -- see `ATTAIN_WS_V2_LABEL_MAP` above for
+exactly which classes map to a unified class and which are dropped
+("Linear crack", "Weathering", "Faded marking", "Lane shoulder drop-off")."""
+)
+
+code(
+    """\
+ATTAIN_IMAGE_EXT = ".jpg"
+
+def convert_attain_annotation(xml_path):
+    tree = ET.parse(xml_path)
+    root = tree.getroot()
+    kept_any = False
+    for obj in list(root.findall("object")):
+        name_el = obj.find("name")
+        if name_el is None or name_el.text is None:
+            root.remove(obj)
+            continue
+        raw_label = name_el.text.strip().lower()
+        result = unified_index(raw_label, ATTAIN_WS_V2_LABEL_MAP)
+        if result is None:
+            root.remove(obj)
+            continue
+        unified_name, _ = result
+        name_el.text = unified_name
+        kept_any = True
+    return tree if kept_any else None
+
+attain_src_dir = BASE / "raw_data" / "Attain" / "Attain_SMP_WS_V2.0"
+attain_images_dir = attain_src_dir / "Images"
+attain_labels_dir = attain_src_dir / "Labels"
+attain_stats = {"seen": 0, "dropped_empty": 0, "missing_image": 0, "written": 0}
+
+if not attain_images_dir.exists() or not attain_labels_dir.exists():
+    print(f"expected {attain_images_dir} and {attain_labels_dir} -- extract Attain_SMP_WS_V2.0 there first (skipping Step 2c).")
+else:
+    xml_files = sorted(attain_labels_dir.glob("*.xml"))
+    print(f"attain WS_V2.0: found {len(xml_files)} annotation files")
+    for xml_path in xml_files:
+        attain_stats["seen"] += 1
+        tree = convert_attain_annotation(xml_path)
+        if tree is None:
+            attain_stats["dropped_empty"] += 1
+            continue
+        stem = xml_path.stem
+        src_img = attain_images_dir / f"{stem}{ATTAIN_IMAGE_EXT}"
+        if not src_img.exists():
+            attain_stats["missing_image"] += 1
+            continue
+        out_name = f"attain_ws_v2__{stem}"
+        shutil.copyfile(src_img, OUT_IMAGES_DET / f"{out_name}{ATTAIN_IMAGE_EXT}")
+        root = tree.getroot()
+        filename_el = root.find("filename")
+        if filename_el is not None:
+            filename_el.text = f"{out_name}{ATTAIN_IMAGE_EXT}"
+        tree.write(OUT_LABELS_DET / f"{out_name}.xml")
+        attain_stats["written"] += 1
+
+print("\\n--- Attain WS_V2.0 conversion summary ---")
+for k, v in attain_stats.items():
     print(f"{k:16s}: {v}")"""
 )
 

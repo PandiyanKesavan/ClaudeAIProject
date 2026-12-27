@@ -228,7 +228,53 @@ with open(report_path, "w") as f:
     json.dump(report, f, indent=2)
 
 print(f"wrote consolidated evaluation report -> {report_path}")
-print(json.dumps(report, indent=2))
+print(json.dumps(report, indent=2))"""
+)
+
+md(
+    """\
+## Step 4 -- confirm the Deep Learning Package (.dlpk) exists
+
+No separate packaging step is needed: `model.save()` (Steps 1-2 above)
+creates the Esri Model Definition (`.emd`) and the Deep Learning Package
+(`.dlpk`) together, as one operation. This cell just checks `MODELS_DIR`
+for each model and reports whether its `.dlpk` actually landed, so you
+have a definite answer instead of guessing. The `.dlpk` is what you'd
+point ArcGIS Pro's native **"Detect Objects Using Deep Learning"** /
+**"Classify Pixels Using Deep Learning"** tools at, or use with the Share
+tab's Deep Learning option to publish to ArcGIS Online/Enterprise."""
+)
+
+code(
+    """\
+def check_model_dlpk(model_name, models_dir):
+    model_dir = models_dir / model_name
+    if not model_dir.exists():
+        print(f"{model_name:24s} not trained yet -- model_dir does not exist: {model_dir}")
+        return
+    dlpk_files = sorted(model_dir.glob("*.dlpk"))
+    emd_files = sorted(model_dir.glob("*.emd"))
+    if dlpk_files:
+        for dlpk in dlpk_files:
+            size_mb = dlpk.stat().st_size / (1024 * 1024)
+            print(f"{model_name:24s} .dlpk found -> {dlpk}  ({size_mb:.1f} MB)")
+    elif emd_files:
+        print(f"{model_name:24s} trained (.emd present) but NO .dlpk found in {model_dir}. "
+              "Check that save_inference_file wasn't set to False, and that your "
+              "arcgis Python API version actually packages a .dlpk on save() -- "
+              "if not, use ArcGIS Pro's Share tab -> Deep Learning option on the "
+              f".emd file ({emd_files[0].name}) to package it manually.")
+    else:
+        print(f"{model_name:24s} model_dir exists but has no .emd or .dlpk: {model_dir}")
+
+print(f"checking {MODELS_DIR}\\n")
+check_model_dlpk(DETECTION["model_name"], MODELS_DIR)
+check_model_dlpk(SEGMENTATION["model_name"], MODELS_DIR)
+print("\\nPoint ArcGIS Pro's \\"Detect Objects Using Deep Learning\\" (detector) or "
+      "\\"Classify Pixels Using Deep Learning\\" (segmenter) tools at a .dlpk to run "
+      "native inference, or use the Share tab's Deep Learning option to publish one "
+      "to ArcGIS Online/Enterprise.")
+
 print("\\nPhase 2 complete.")"""
 )
 

@@ -114,7 +114,7 @@ phase2_model_training/
 ├── 02_train_segmentation_model.py # UnetClassifier training + save
 ├── 03_evaluate_models.py         # load saved models, report AP / mIoU on test split
 ├── 04_verify_dlpk.py             # confirm each model's .dlpk exists -- see "Deep Learning Package" below
-├── Phase2_Model_Training.ipynb   # same 3 steps as one notebook
+├── Phase2_Model_Training.ipynb   # same 4 steps as one notebook
 ├── run_phase2_notebook.py        # headless notebook runner (nbclient/nbconvert)
 ├── _build_notebook.py            # regenerates the .ipynb from source -- edit this, not the JSON
 └── requirements.txt
