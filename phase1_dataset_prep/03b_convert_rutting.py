@@ -30,12 +30,12 @@ Usage:
     python 03b_convert_rutting.py [--base BASE] [--limit N]
 """
 import argparse
-import shutil
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from taxonomy_config import CLASS_TO_INDEX  # noqa: E402
@@ -50,6 +50,19 @@ def find_matching_image(images_dir: Path, stem: str):
         if candidate.exists():
             return candidate
     return None
+
+
+def copy_image_as_rgb(src_img: Path, out_path: Path):
+    """Normalizes to RGB rather than a raw byte-copy -- confirmed live:
+    some of this dataset's .png images are RGBA (4-band), which breaks
+    ArcGIS's ExportTrainingDataForDeepLearning (ERROR 002860, "Tool
+    parameters are inconsistent with the data you are trying to append
+    to") partway through a run once mixed in with the RGB-only Roboflow
+    images already accumulated in the same output folder."""
+    img = Image.open(src_img)
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    img.save(out_path)
 
 
 def npy_to_unified_mask(npy_path: Path):
@@ -101,7 +114,7 @@ def main(base: Path, limit):
             continue
 
         out_name = f"rutting_sekilab__{stem}"
-        shutil.copyfile(src_img, out_images / f"{out_name}{src_img.suffix}")
+        copy_image_as_rgb(src_img, out_images / f"{out_name}{src_img.suffix}")
         cv2.imwrite(str(out_masks / f"{out_name}.png"), mask)
         stats["written"] += 1
 

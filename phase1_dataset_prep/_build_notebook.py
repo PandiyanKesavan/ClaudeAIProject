@@ -574,6 +574,17 @@ def find_rutting_image(stem):
             return candidate
     return None
 
+def copy_rutting_image_as_rgb(src_img, out_path):
+    # Normalizes to RGB rather than a raw byte-copy -- confirmed live: some
+    # of this dataset's .png images are RGBA (4-band), which breaks
+    # ArcGIS's ExportTrainingDataForDeepLearning (ERROR 002860) in Step 6
+    # once mixed into the same accumulated output folder as the RGB-only
+    # Roboflow images.
+    img = Image.open(src_img)
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    img.save(out_path)
+
 def npy_to_unified_mask(npy_path):
     arr = np.load(npy_path)
     values = set(np.unique(arr).tolist())
@@ -605,7 +616,7 @@ else:
             rutting_stats["dropped_empty"] += 1
             continue
         out_name = f"rutting_sekilab__{stem}"
-        shutil.copyfile(src_img, OUT_IMAGES_SEG / f"{out_name}{src_img.suffix}")
+        copy_rutting_image_as_rgb(src_img, OUT_IMAGES_SEG / f"{out_name}{src_img.suffix}")
         cv2.imwrite(str(OUT_MASKS_SEG / f"{out_name}.png"), mask)
         rutting_stats["written"] += 1
 
@@ -857,6 +868,22 @@ def convert_label_to_thematic_tif(label_png, scratch_dir):
     arcpy.management.SetRasterProperties(str(tif_path), data_type="THEMATIC")
     return tif_path
 
+def ensure_rgb_image(image_path, scratch_dir):
+    # Returns image_path unchanged if already 3-band RGB; otherwise writes
+    # an RGB-converted copy to scratch_dir and returns that instead.
+    # ExportTrainingDataForDeepLearning appends every image/label pair into
+    # the SAME output folder across the whole run, and requires every
+    # image to match the band count established by the first one it
+    # processed -- confirmed live: RGBA PNGs mixed in with otherwise-RGB
+    # images raised ERROR 002860 ("Tool parameters are inconsistent with
+    # the data you are trying to append to") partway through a full run.
+    img = Image.open(image_path)
+    if img.mode == "RGB":
+        return image_path
+    rgb_path = scratch_dir / f"{image_path.stem}_rgb.png"
+    img.convert("RGB").save(rgb_path)
+    return rgb_path
+
 def export_one_pair(image_path, label_tif, out_folder, tile_size, stride):
     arcpy.ia.ExportTrainingDataForDeepLearning(
         in_raster=str(image_path),
@@ -899,7 +926,8 @@ elif ARCPY_AVAILABLE:
             label_tif = None
             try:
                 label_tif = convert_label_to_thematic_tif(label_path, scratch_dir)
-                export_one_pair(image_path, label_tif, SEG_EXPORT_DIR, EXPORT_TILE_SIZE, EXPORT_STRIDE)
+                export_image_path = ensure_rgb_image(image_path, scratch_dir)
+                export_one_pair(export_image_path, label_tif, SEG_EXPORT_DIR, EXPORT_TILE_SIZE, EXPORT_STRIDE)
                 written += 1
                 print(f"[{i}/{len(label_files)}] exported {stem}")
             except Exception as exc:

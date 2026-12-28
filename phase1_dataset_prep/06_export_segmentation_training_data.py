@@ -88,6 +88,31 @@ def convert_label_to_thematic_tif(label_png: Path, scratch_dir: Path) -> Path:
     return tif_path
 
 
+def ensure_rgb_image(image_path: Path, scratch_dir: Path) -> Path:
+    """Returns image_path unchanged if it's already 3-band RGB; otherwise
+    writes an RGB-converted copy to scratch_dir and returns that instead.
+
+    ExportTrainingDataForDeepLearning appends every image/label pair into
+    the SAME output folder across the whole run, and requires every image
+    to match the band count established by the first one it processed --
+    confirmed live: a handful of RGBA PNGs mixed in with otherwise-RGB
+    images raised ERROR 002860 ("Tool parameters are inconsistent with
+    the data you are trying to append to") partway through a 4,529-image
+    run. 03b_convert_rutting.py now normalizes to RGB at conversion time
+    for its own source, but this is a generic safety net here too, for
+    any current or future segmentation source."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return image_path  # can't check -- arcgis will raise its own clear error if this matters
+    img = Image.open(image_path)
+    if img.mode == "RGB":
+        return image_path
+    rgb_path = scratch_dir / f"{image_path.stem}_rgb.png"
+    img.convert("RGB").save(rgb_path)
+    return rgb_path
+
+
 def export_one_pair(image_path: Path, label_tif: Path, out_folder: Path, tile_size: int, stride: int):
     arcpy.ia.ExportTrainingDataForDeepLearning(
         in_raster=str(image_path),
@@ -147,7 +172,8 @@ def main(base: Path, limit: int, tile_size: int, stride: int):
             label_tif = None
             try:
                 label_tif = convert_label_to_thematic_tif(label_path, scratch_dir)
-                export_one_pair(image_path, label_tif, out_folder, tile_size, stride)
+                export_image_path = ensure_rgb_image(image_path, scratch_dir)
+                export_one_pair(export_image_path, label_tif, out_folder, tile_size, stride)
                 written += 1
                 print(f"[{i}/{len(label_files)}] exported {stem}")
             except Exception as exc:
