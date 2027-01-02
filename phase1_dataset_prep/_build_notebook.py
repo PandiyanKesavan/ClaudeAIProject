@@ -841,6 +841,16 @@ try:
     # deleted below. Purely a Contents-pane/project-file bloat issue, not a
     # correctness one, but worth avoiding on a run this size.
     arcpy.env.addOutputsToMap = False
+    # ExportTrainingDataForDeepLearning honors Parallel Processing Factor --
+    # left unset, it spreads work across multiple worker processes, which
+    # on a run this size (one call per image, thousands of calls) showed up
+    # live as dozens of accumulating "ArcGIS Pro Background Worker"
+    # processes in Task Manager and an apparent hang partway through a full
+    # run. "0" forces single-process execution -- slower per image, but
+    # avoids that pileup. (Esri's own forums also report this tool
+    # crashing on some machines when a factor *is* set, so leaving it
+    # parallelized isn't a safe alternative either.)
+    arcpy.env.parallelProcessingFactor = "0"
 except ImportError:
     ARCPY_AVAILABLE = False
     print("arcpy not found in this environment -- this cell only runs inside "
